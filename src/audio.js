@@ -1,10 +1,8 @@
 const MUSIC_LEVEL = 0.11;
-const WIND_DOWN_MS = 740;
 
 export function createAudio(dom) {
   const music = document.getElementById('flightMusic');
   music.volume = MUSIC_LEVEL;
-  let windDownFrame = 0;
   let musicInterrupted = false;
 
   const sound = {
@@ -73,15 +71,11 @@ export function createAudio(dom) {
     },
 
     pauseMusic(reset = false) {
-      cancelAnimationFrame(windDownFrame);
-      windDownFrame = 0;
       music.pause();
-      music.playbackRate = 1;
-      music.preservesPitch = true;
       if (reset && music.currentTime > 0) music.currentTime = 0;
     },
 
-    tone(freq, dur, type = 'sine', vol = 0.06, slide = 0, delay = 0) {
+    tone(freq, dur, type = 'sine', vol = 0.06, slide = 0, delay = 0, hold = 0) {
       if (!this.ready || this.muted) return;
       try {
         const t0 = this.ac.currentTime + delay;
@@ -91,7 +85,9 @@ export function createAudio(dom) {
         osc.frequency.setValueAtTime(Math.max(20, freq), t0);
         if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t0 + dur);
         gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.012);
+        const peak = Math.max(0.0002, vol);
+        gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+        if (hold > 0) gain.gain.setValueAtTime(peak, t0 + 0.012 + hold);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         osc.connect(gain);
         gain.connect(this.master);
@@ -130,21 +126,15 @@ export function createAudio(dom) {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
     cloudHit() {
-      if (musicInterrupted) return;
       musicInterrupted = true;
-      if (music.paused) return;
-      music.preservesPitch = false;
-      const started = performance.now();
-      const slow = now => {
-        const progress = Math.min(1, (now - started) / WIND_DOWN_MS);
-        if (progress === 1) {
-          this.pauseMusic();
-          return;
-        }
-        music.playbackRate = Math.max(0.36, 1 - 0.75 * progress ** 0.68);
-        windDownFrame = requestAnimationFrame(slow);
-      };
-      windDownFrame = requestAnimationFrame(slow);
+      this.pauseMusic();
+
+      const impact = 0.61;
+      this.noise(0.043, 0.11, 2700, 'bandpass');
+      this.tone(385, 0.55, 'triangle', 0.09, 1260, 0.045, 0.39);
+      this.tone(770, 0.55, 'sine', 0.027, 2520, 0.045, 0.36);
+      this.noise(0.20, 0.18, 1900, 'lowpass', impact);
+      this.tone(142, 0.23, 'triangle', 0.12, -94, impact);
     },
 
     hit() {
