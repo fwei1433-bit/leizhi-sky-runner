@@ -1191,6 +1191,8 @@ export function createScene(game, ctx, camera) {
       ctx.translate(dive.x, dive.y);
       ctx.rotate(Math.sin(t * 10) * 0.22 + easeInOutCubic(t) * 1.93);
       ctx.scale(scale, scale * (1 - t * 0.18));
+      ctx.shadowColor = 'rgba(255, 181, 123, .56)';
+      ctx.shadowBlur = 6;
       drawAircraft(true);
       ctx.restore();
       return;
@@ -1754,9 +1756,10 @@ export function createScene(game, ctx, camera) {
       drawFinishZone();
       drawRowObjects();
       drawBirdWarning();
-      drawPlayer();
+      if (game.state !== STATE.CRASHING) drawPlayer();
       drawCoinFlights();
       drawParticles();
+      if (game.state === STATE.CRASHING) drawPlayer();
       drawBolts();
       drawLightningImpact();
       drawCrashEffects();
