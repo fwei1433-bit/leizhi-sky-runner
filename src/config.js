@@ -5,6 +5,8 @@ export const LANE_CENTERS = Array.from({ length: LANE_COUNT }, (_, i) => -TRACK_
 export const CAM_DIST = 9.4;
 export const PITCH = 0.52;
 export const ROW_GAP = 5.6;
+export const BIRD_ENTRY_DISTANCE = ROW_GAP * 9;
+export const BIRD_ATTACK_DISTANCE = ROW_GAP * 2;
 export const RENDER_Z = 128;
 export const VIEW_AHEAD = 150;
 export const JUMP_VELOCITY = 9.9;

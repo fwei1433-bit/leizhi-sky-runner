@@ -1,5 +1,5 @@
 import {
-  LANE_COUNT, LANE_CENTERS, ROW_GAP, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
+  LANE_COUNT, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
   INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
   ROTOR_START_TIME, TAKEOFF_TIME, CRASH_DIVE_TIME, DIFFICULTIES, STATE
 } from './config.js';
@@ -163,7 +163,7 @@ function renderLevelMenu() {
   const briefing = {
     1: ['低云', '用 ← / → 变道，或按 ↑ / 空格飞越低云。'],
     2: ['高云', '优先变道。也可提前飞跃，让直升机在越过整格时保持高位。'],
-    3: ['海鸟', '海鸟在你靠近两格时向一侧飞离。走它原来的航道，或绕到相隔两格以上的航道。'],
+    3: ['海鸟', '海鸟从斜上方飞入。接近两格时，避开红色虚线框标出的航道。'],
     4: ['连续避障', '提前看前方两行，留出变道或飞跃的空间。'],
     5: ['雷电天气', '天空变紫后留意红色闪电提示。它快速闪烁时按 S / ↓ 开启防御。']
   };
@@ -612,12 +612,12 @@ function updateBirds(previousX) {
   game.birdWarning = null;
   for (const row of game.rows) {
     const z = row.wz - game.distance;
-    if (z < 0 || z > ROW_GAP * 2) continue;
+    if (z < 0 || z > BIRD_ATTACK_DISTANCE) continue;
     const cell = row.cells.find(candidate => candidate?.type === 'bird' && !candidate.shattered);
     if (!cell) continue;
     if (!cell.flightDirection) {
       const step = game.distance - game.prevDistance;
-      const fraction = step > 0 ? clamp((row.wz - ROW_GAP * 2 - game.prevDistance) / step, 0, 1) : 1;
+      const fraction = step > 0 ? clamp((row.wz - BIRD_ATTACK_DISTANCE - game.prevDistance) / step, 0, 1) : 1;
       cell.flightDirection = birdDirection(cell.lane, lerp(previousX, game.player.x, fraction));
     }
     game.birdWarning ??= { row, cell };

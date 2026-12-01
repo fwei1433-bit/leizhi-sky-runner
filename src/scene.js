@@ -1,4 +1,7 @@
-import { LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, STATE } from './config.js';
+import {
+  LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE,
+  TAKEOFF_HEIGHT, CRASH_DIVE_TIME, STATE
+} from './config.js';
 import { TAU, clamp, lerp, rand, easeOutCubic, easeInCubic, easeInOutCubic } from './math.js';
 
 import { drawHelicopter } from './helicopter.js';
@@ -406,7 +409,9 @@ export function createScene(game, ctx, camera) {
       for (const cell of row.cells) {
         if (!cell || cell.shattered || z > RENDER_Z) continue;
         if (cell.type === 'bird') {
-          if (z <= 40) objects.push({ cell, z, kind: 'bird' });
+          if (z > BIRD_ENTRY_DISTANCE) continue;
+          const bird = birdAt(cell, z, game.worldTime);
+          if (bird.alpha > 0) objects.push({ bird, z: bird.z, kind: 'bird' });
         } else if (z >= 0) {
           objects.push({ cell, z, kind: 'cloud' });
         }
@@ -428,7 +433,7 @@ export function createScene(game, ctx, camera) {
       if (object.kind === 'cloud') drawCloudObject(object.cell, object.z);
       else if (object.kind === 'coin') drawCoin(object.coin, object.z);
       else if (object.kind === 'item') drawItem(object.item, object.z);
-      else drawBird(birdAt(object.cell, object.z));
+      else drawBird(object.bird);
     }
   }
 
@@ -874,14 +879,14 @@ export function createScene(game, ctx, camera) {
   function drawBird(b) {
     const p = project(b.x, 0, b.z);
     if (p.x < -180 || p.x > game.W + 180) return;
-    const alpha = fogAlpha(b.z);
+    const alpha = fogAlpha(b.z) * b.alpha;
     const wing = Math.sin(b.age * b.flapSpeed) * 0.55;
     const s = p.s * b.scale;
 
     // 阴影
     const band = obstacleBand(b.z);
     ctx.save();
-    ctx.globalAlpha = 0.12 * alpha;
+    ctx.globalAlpha = 0.12 * alpha * b.entry ** 3;
     ctx.fillStyle = '#000712';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + 1, s * 0.44, band * 0.13, 0, 0, TAU);
@@ -890,11 +895,14 @@ export function createScene(game, ctx, camera) {
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    ctx.rect(p.x - 2 * s, p.y - band - b.y * s, 4 * s, band + 2 + b.y * s);
-    ctx.clip();
+    if (b.entry === 1) {
+      ctx.beginPath();
+      ctx.rect(p.x - 2 * s, p.y - band - b.y * s, 4 * s, band + 2 + b.y * s);
+      ctx.clip();
+    }
     ctx.translate(p.x, p.y - band * 0.50 - b.y * s);
-    ctx.scale(b.dir * s, Math.min(s, band * 0.83));
+    ctx.scale(b.dir * s, lerp(s * 0.81, Math.min(s, band * 0.83), b.entry));
+    ctx.rotate(0.23 * (1 - b.entry));
 
     // 飞行速度线
     ctx.strokeStyle = 'rgba(185,237,255,.22)';
@@ -1448,20 +1456,27 @@ export function createScene(game, ctx, camera) {
   }
 
   function drawBirdWarning() {
-    if (!game.birdWarning || game.state !== STATE.PLAYING) return;
+    if (!game.birdWarning || (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED)) return;
     const { row, cell } = game.birdWarning;
     const z = row.wz - game.distance;
-    const target = laneCenter(cell.lane) + cell.flightDirection * LANE_WIDTH;
-    if (Math.abs(target) > TRACK_HALF) return;
-    const point = project(target, 0, z);
+    const target = birdAt(cell, 0).x;
+    if (cell.shattered || z < 0 || Math.abs(target) > TRACK_HALF) return;
+    const urgency = 1 - clamp(z / BIRD_ATTACK_DISTANCE, 0, 1);
+    const point = project(target, 0.04, z);
+    const dash = clamp(point.s * 0.2, 5, 12);
     ctx.save();
-    ctx.globalAlpha = 0.6 + 0.17 * Math.cos(game.runSeconds * 12);
-    ctx.fillStyle = '#ed9761';
-    ctx.strokeStyle = '#ffe1aa';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = clamp(point.s * 0.065, 1.8, 3.4);
+    ctx.strokeStyle = 'rgba(250,107,125,' + lerp(0.60, 0.76, urgency) + ')';
+    ctx.lineCap = 'round';
+    ctx.setLineDash([dash, dash * 0.66]);
+    ctx.lineDashOffset = -game.runSeconds * 124;
     ctx.beginPath();
-    ctx.ellipse(point.x, point.y, point.s * 0.72, Math.max(2, point.s * 0.13), 0, 0, TAU);
-    ctx.fill();
+    // Inset the outline slightly from the edges of the destination tile.
+    for (const [side, depth] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const edge = project(target + side * LANE_WIDTH * 0.44, 0.04, z + depth * ROW_GAP * 0.40);
+      ctx.lineTo(edge.x, edge.y);
+    }
+    ctx.closePath();
     ctx.stroke();
     ctx.restore();
   }
@@ -1585,8 +1600,8 @@ export function createScene(game, ctx, camera) {
     } else {
       drawTrack();
       drawFinishZone();
-      drawRowObjects();
       drawBirdWarning();
+      drawRowObjects();
       drawPlayer();
       drawCoinFlights();
       drawParticles();
