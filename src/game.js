@@ -186,6 +186,7 @@ function selectLevel(number) {
 
 function returnToMenu() {
   sound.pauseMusic(true);
+  sound.stopCrashEffect();
   game.state = STATE.READY;
   game.level = null;
   game.diff = DIFFICULTIES[game.difficultyKey];
@@ -245,6 +246,7 @@ function finishGameOver(cleared = false) {
   if (game.state === STATE.OVER) return;
   game.state = STATE.OVER;
   sound.pauseMusic(true);
+  sound.stopCrashEffect();
   game.runScore = Math.floor(game.distance * 0.72);
   const level = game.level;
   const stars = cleared ? levelStars(game.coinsCollected, level.coins) : 0;
@@ -286,12 +288,11 @@ function damageHalf(reason, sourceCell) {
   game.player.hitKick = 1;
   spawnDamageBurst(sourceCell === 'lightning' ? '#c9b3ff' : '#ffb28e');
   const cloud = sourceCell?.type === 'low' || sourceCell?.type === 'tall';
-  if (cloud) sound.cloudHit();
-  else sound.hit();
   if (game.hp <= 0) {
-    startCrash(reason, cloud);
+    startCrash(reason);
     return true;
   }
+  if (!cloud) sound.hit();
   game.repairTimer = sourceCell === 'lightning' ? 6.2 : RECOVERY_TIME;
   game.smokeAccum = 0;
   dom.vignette.classList.add('danger');
@@ -310,11 +311,10 @@ function fatalCloudCollision(reason) {
     game.flashColor = '255,132,91';
     updateHud(true);
   }
-  sound.cloudHit();
-  startCrash(reason, true);
+  startCrash(reason);
 }
 
-function startCrash(reason, cloud = false) {
+function startCrash(reason) {
   if (game.state === STATE.CRASHING || game.state === STATE.OVER) return;
   game.state = STATE.CRASHING;
   game.coinFlights.length = 0;
@@ -339,7 +339,7 @@ function startCrash(reason, cloud = false) {
   };
   dom.vignette.classList.remove('danger');
   document.body.classList.remove('is-playing');
-  if (!cloud) sound.hit();
+  sound.crashFall();
   updateHud();
 }
 
@@ -782,7 +782,7 @@ function updateCrash(dt) {
     game.flash = 1.15;
     game.flashColor = '255,164,94';
     game.shake = 29;
-    sound.explode();
+    sound.crashImpact();
   }
 
   if (game.crash.t > CRASH_DIVE_TIME + 1.9) {
