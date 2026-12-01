@@ -95,22 +95,30 @@
 <div class="screen start-screen" id="startScreen">
   <main class="flight-menu">
     <section class="home-menu" id="homeMenu" aria-label="游戏首页">
-      <div class="home-copy">
+      <div class="aircraft-grip" id="aircraftGrip" role="region" aria-label="直升机展示，按住左右拖动旋转">
+        <span>按住左右拖动</span>
+      </div>
+      <header class="home-title">
         <h1>类直</h1>
-        <p class="home-intro">驾驶直升机穿越五条云端航道。</p>
+        <p>云海疾行</p>
+      </header>
+      <div class="home-copy">
         <nav class="mode-entries" aria-label="选择游戏模式">
           <button type="button" id="levelMode">
             <span class="mode-title">闯关模式</span>
             <span class="mode-detail">洛杉矶沿海航线 · 20 关</span>
-            <span class="mode-arrow" aria-hidden="true">↗</span>
+            <span class="mode-arrow" aria-hidden="true">→</span>
           </button>
           <button type="button" id="endlessMode">
             <span class="mode-title">无尽模式</span>
-            <span class="mode-detail">五档难度 · 挑战最远航程</span>
-            <span class="mode-arrow" aria-hidden="true">↗</span>
+            <span class="mode-detail">五档难度 · 挑战纪录</span>
+            <span class="mode-arrow" aria-hidden="true">→</span>
           </button>
         </nav>
-        <p class="menu-controls"><span><kbd>← →</kbd> 变道</span><span><kbd>↑ / 空格</kbd> 飞跃</span><span><kbd>S</kbd> 雷电防御</span></p>
+        <div class="home-actions">
+          <button id="settingsMode" type="button">设置</button>
+          <button id="exitGame" type="button">退出游戏</button>
+        </div>
       </div>
     </section>
 
@@ -171,6 +179,21 @@
       <div class="start-actions">
         <button class="primary-btn" id="startBtn" type="button">起飞 <span class="btn-key">SPACE</span></button>
         <span class="start-meta">最佳航程 <b id="startBest">0 m</b></span>
+      </div>
+    </section>
+    <section class="settings-menu" id="settingsMenu" aria-labelledby="settingsHeading" hidden>
+      <h2 id="settingsHeading">设置</h2>
+      <div class="audio-controls">
+        <div class="volume-row">
+          <label for="musicLevel">背景音乐</label>
+          <output id="musicValue" for="musicLevel">10</output>
+          <input id="musicLevel" type="range" min="0" max="10" step="1" value="10">
+        </div>
+        <div class="volume-row">
+          <label for="effectsLevel">游戏音效</label>
+          <output id="effectsValue" for="effectsLevel">10</output>
+          <input id="effectsLevel" type="range" min="0" max="10" step="1" value="10">
+        </div>
       </div>
     </section>
     <p class="map-source"><a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless by EOX IT Services GmbH</a><span> · Contains modified Copernicus Sentinel data 2016 &amp; 2017 · </span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>

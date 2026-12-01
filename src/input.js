@@ -2,7 +2,7 @@ import { STATE } from './config.js';
 
 export function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, setDifficulty, setMode, selectLevel, returnToMenu } = controls;
+  const { beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   window.addEventListener('keydown', (e) => {
     const code = e.code;
     const key = e.key.toLowerCase();
@@ -20,6 +20,10 @@ export function bindInput(game, canvas, dom, audio, controls) {
     }
 
     if (game.state === STATE.READY) {
+      if (game.menuView === 'settings') {
+        if (code === 'Escape') setMode('home');
+        return;
+      }
       if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') {
         e.preventDefault();
         if (game.menuView === 'home') setMode('levels');
@@ -115,6 +119,8 @@ export function bindInput(game, canvas, dom, audio, controls) {
   });
   dom.levelMode.addEventListener('click', () => setMode('levels'));
   dom.endlessMode.addEventListener('click', () => setMode('endless'));
+  dom.settingsMode.addEventListener('click', () => setMode('settings'));
+  dom.exitGame.addEventListener('click', exitGame);
   dom.levelGrid.addEventListener('click', event => {
     const button = event.target.closest('[data-level]');
     if (button && !button.disabled) selectLevel(Number(button.dataset.level));

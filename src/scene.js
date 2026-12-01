@@ -1786,5 +1786,5 @@ export function createScene(game, ctx, camera) {
     drawScreenOverlay();
   }
 
-  return { buildBackground, render };
+  return { buildBackground, drawDecorativeCloud, render };
 }

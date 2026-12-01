@@ -1,6 +1,9 @@
 import { DIFFICULTIES, LEVEL_SECONDS, LEVEL_COUNT, ROW_GAP } from './config.js';
 import { lerp } from './math.js';
 
+const firstLevelSpeed = { baseSpeed: 23, maxSpeed: 35, rampSeconds: 50 };
+const fifteenthLevelSpeed = { baseSpeed: 34, maxSpeed: 56, rampSeconds: 29 };
+
 export function getLevel(number) {
   const normal = DIFFICULTIES.normal;
   const expert = DIFFICULTIES.expert;
@@ -9,9 +12,9 @@ export function getLevel(number) {
   const totalProgress = (number - 1) / (LEVEL_COUNT - 1);
   const profile = {
     severity: lerp(normal.severity, expert.severity, progress) + 0.19 * late,
-    baseSpeed: lerp(normal.baseSpeed, expert.baseSpeed, progress) + 5 * late,
-    maxSpeed: lerp(normal.maxSpeed, expert.maxSpeed, progress) + 10 * late,
-    rampSeconds: lerp(normal.rampSeconds, expert.rampSeconds, progress) - 5 * late,
+    baseSpeed: lerp(firstLevelSpeed.baseSpeed, fifteenthLevelSpeed.baseSpeed, progress) + 5 * late,
+    maxSpeed: lerp(firstLevelSpeed.maxSpeed, fifteenthLevelSpeed.maxSpeed, progress) + 10 * late,
+    rampSeconds: lerp(firstLevelSpeed.rampSeconds, fifteenthLevelSpeed.rampSeconds, progress) - 5 * late,
     obstacleFactor: lerp(normal.obstacleFactor, expert.obstacleFactor, progress) + 0.2 * late,
     laneChangeChance: lerp(normal.laneChangeChance, expert.laneChangeChance, progress) + 0.07 * late,
     birdStart: lerp(normal.birdStart, expert.birdStart, progress) - 12 * late,
@@ -31,11 +34,18 @@ export function getLevel(number) {
 }
 
 export function flightSpeed(profile, seconds) {
-  return profile.baseSpeed - (profile.maxSpeed - profile.baseSpeed) * Math.expm1(-seconds / profile.rampSeconds);
+  const { baseSpeed, maxSpeed, timeToMaxSpeed, rampSeconds } = profile;
+  if (timeToMaxSpeed) return lerp(baseSpeed, maxSpeed, Math.min(seconds / timeToMaxSpeed, 1));
+  return baseSpeed - (maxSpeed - baseSpeed) * Math.expm1(-seconds / rampSeconds);
 }
 
-export function levelDistance(level, seconds) {
-  const { baseSpeed, maxSpeed, rampSeconds } = level;
+export function levelDistance(profile, seconds) {
+  const { baseSpeed, maxSpeed, timeToMaxSpeed, rampSeconds } = profile;
+  if (timeToMaxSpeed) {
+    const accelerating = Math.min(seconds, timeToMaxSpeed);
+    const averageSpeed = (baseSpeed + flightSpeed(profile, accelerating)) / 2;
+    return averageSpeed * accelerating + maxSpeed * (seconds - accelerating);
+  }
   return maxSpeed * seconds + (maxSpeed - baseSpeed) * rampSeconds * Math.expm1(-seconds / rampSeconds);
 }
 
