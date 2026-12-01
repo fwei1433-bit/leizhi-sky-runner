@@ -185,6 +185,7 @@ function selectLevel(number) {
 }
 
 function returnToMenu() {
+  sound.pauseMusic(true);
   game.state = STATE.READY;
   game.level = null;
   game.diff = DIFFICULTIES[game.difficultyKey];
@@ -199,7 +200,8 @@ function returnToMenu() {
 }
 
 function beginRun() {
-  sound.init();
+  sound.pauseMusic(true);
+  sound.playMusic();
   sound.start();
   game.level = game.mode === 'levels' ? getLevel(game.selectedLevel) : null;
   game.diff = game.level ?? DIFFICULTIES[game.difficultyKey];
@@ -219,6 +221,7 @@ function beginRun() {
 function pauseGame() {
   if (game.state !== STATE.PLAYING) return;
   game.state = STATE.PAUSED;
+  sound.pauseMusic();
   dom.pauseScreen.classList.remove('hidden');
   document.body.classList.remove('is-playing');
 }
@@ -226,6 +229,7 @@ function pauseGame() {
 function resumeGame() {
   if (game.state !== STATE.PAUSED) return;
   game.state = STATE.PLAYING;
+  sound.playMusic();
   document.body.classList.add('is-playing');
   dom.pauseScreen.classList.add('hidden');
   game.lastT = performance.now();
@@ -241,6 +245,7 @@ function updateStartBest() {
 function finishGameOver(cleared = false) {
   if (game.state === STATE.OVER) return;
   game.state = STATE.OVER;
+  sound.pauseMusic(true);
   game.runScore = Math.floor(game.distance * 0.72);
   const level = game.level;
   const stars = cleared ? levelStars(game.coinsCollected, level.coins) : 0;
