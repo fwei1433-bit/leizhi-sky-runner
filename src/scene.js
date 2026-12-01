@@ -1,3 +1,5 @@
+import { createLandscape } from './landscape.js';
+import { makeCloud } from './cloud-art.js';
 import { LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, STATE } from './config.js';
 import { TAU, clamp, lerp, rand, easeOutCubic, easeInCubic, easeInOutCubic } from './math.js';
 
@@ -7,91 +9,40 @@ import { fieldStatus } from './lightning.js';
 
 export function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset } = camera;
+  const landscape = createLandscape(ctx, game, project);
+  const clouds = Array.from({ length: 8 }, (_, i) => [
+    makeCloud(812 + i * 3697, false), makeCloud(812 + i * 3697, true)
+  ]);
   const weatherColor = (clear, dark) => {
     const amount = game.weather?.blend ?? 0;
     return 'rgb(' + clear.map((channel, i) => Math.round(lerp(channel, dark[i], amount))).join(',') + ')';
   };
 
   function buildBackground() {
+    landscape.reset();
     game.skyClouds.length = 0;
     for (let i = 0; i < 18; i++) {
       game.skyClouds.push({
         x: rand(-0.12, 1.12),
         y: rand(0.02, 0.68),
-        s: rand(0.2, 1.18),
-        a: rand(0.18, 0.58),
+        s: rand(0.2, 1.55),
+        a: rand(0.42, 0.84),
         speed: rand(0.0005, 0.0024),
-        ph: rand(0, TAU),
-        shade: rand(0, 1)
-      });
-    }
-
-    game.cloudBanks.length = 0;
-    for (let i = 0; i < 15; i++) {
-      game.cloudBanks.push({
-        x: i / 14 + rand(-0.028, 0.028),
-        y: rand(-0.02, 0.04),
-        w: rand(0.07, 0.2),
-        h: rand(0.018, 0.057),
-        a: rand(0.32, 0.8),
         ph: rand(0, TAU)
       });
     }
 
   }
 
-  function drawDecorativeCloud(x, y, size, alpha, seed, detail = 1) {
-    if (size < 4 || alpha <= 0.005) return;
-    const puffs = [
-      [-0.34, -0.08, 0.25],
-      [-0.12, -0.18, 0.32],
-      [0.15, -0.1, 0.28],
-      [0.36, 0.01, 0.2],
-      [-0.05, 0.04, 0.34],
-      [-0.43, 0.08, 0.18]
-    ];
+  function drawDecorativeCloud(x, y, size, alpha, seed) {
+    const [clear, storm] = clouds[Math.floor(seed * 10) % clouds.length];
+    const blend = game.weather?.blend ?? 0;
     ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(size, size);
-    ctx.globalAlpha = alpha;
-    // 软阴影
-    ctx.fillStyle = 'rgba(74,143,201,.11)';
-    ctx.beginPath();
-    ctx.ellipse(0.02, 0.09, 0.74, 0.22, 0, 0, TAU);
-    ctx.fill();
-    // 云底冷影
-    ctx.fillStyle = 'rgba(113,187,230,.34)';
-    ctx.beginPath();
-    for (const [px, py, pr] of puffs) {
-      ctx.ellipse(px + 0.01, py + 0.055, pr * 1.1, pr * 0.58, 0, 0, TAU);
-    }
-    ctx.fill();
-    // 白色云团
-    const grad = ctx.createLinearGradient(0, -0.45, 0, 0.24);
-    grad.addColorStop(0, weatherColor([255,255,255], [137,117,169]));
-    grad.addColorStop(0.48, weatherColor([246,253,255], [86,72,123]));
-    grad.addColorStop(1, weatherColor([205,239,255], [46,42,82]));
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    for (const [px, py, pr] of puffs) {
-      ctx.ellipse(px, py, pr * 1.08, pr * 0.8, 0, 0, TAU);
-    }
-    ctx.fill();
-    // 高光与内部纹理
-    ctx.globalAlpha = alpha * lerp(0.46, 0.10, game.weather?.blend ?? 0);
-    ctx.fillStyle = 'rgba(255,255,255,.95)';
-    ctx.beginPath();
-    ctx.ellipse(-0.08 - seed * 0.06, -0.22, 0.2, 0.105, -0.03, 0, TAU);
-    ctx.ellipse(0.26, -0.14, 0.1, 0.06, 0.1, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(102,178,220,.18)';
-    ctx.lineWidth = 0.018;
-    if (detail > 0.5) {
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.ellipse(-0.2 + i * 0.2, 0.01 + i * 0.005, 0.16, 0.075, 0.02, 0.4, Math.PI - 0.1);
-        ctx.stroke();
-      }
+    ctx.globalAlpha = alpha * (1 - blend);
+    ctx.drawImage(clear, x - size * 1.7, y - size * 0.71, size * 3.4, size * 1.49);
+    if (blend > 0.01) {
+      ctx.globalAlpha = alpha * blend;
+      ctx.drawImage(storm, x - size * 1.7, y - size * 0.71, size * 3.4, size * 1.49);
     }
     ctx.restore();
   }
@@ -100,10 +51,10 @@ export function createScene(game, ctx, camera) {
     const sunX = game.W * 0.76;
     const sunY = Math.max(game.H * 0.07, game.viewHorizon - game.H * 0.085);
     const sky = ctx.createLinearGradient(0, 0, 0, game.H);
-    sky.addColorStop(0, weatherColor([30,112,230], [29,17,61]));
-    sky.addColorStop(0.2, weatherColor([51,143,244], [58,35,101]));
-    sky.addColorStop(0.42, weatherColor([107,196,255], [107,64,147]));
-    sky.addColorStop(0.62, weatherColor([183,234,255], [148,107,179]));
+    sky.addColorStop(0, weatherColor([65,111,151], [33,39,51]));
+    sky.addColorStop(0.2, weatherColor([91,143,180], [53,62,77]));
+    sky.addColorStop(0.42, weatherColor([133,176,201], [76,84,97]));
+    sky.addColorStop(0.62, weatherColor([192,212,218], [101,109,121]));
     sky.addColorStop(0.8, weatherColor([230,249,255], [190,155,206]));
     sky.addColorStop(1, weatherColor([180,232,255], [106,78,147]));
     ctx.fillStyle = sky;
@@ -135,32 +86,11 @@ export function createScene(game, ctx, camera) {
       const x = (wrapped - 0.15) * game.W + Math.sin(game.worldTime * 0.08 + sc.ph) * 12;
       const y = sc.y * game.H + Math.sin(game.worldTime * 0.12 + sc.ph) * 3;
       const size = sc.s * Math.min(game.W, game.H) * 0.095;
-      drawDecorativeCloud(x, y, size, sc.a, sc.ph, sc.shade);
+      drawDecorativeCloud(x, y, size, sc.a, sc.ph);
     }
 
-    // 地平线云海
-    for (const c of game.cloudBanks) {
-      const x = c.x * game.W + Math.sin(game.worldTime * 0.12 + c.ph) * 5;
-      const y = game.viewHorizon + c.y * game.H;
-      const w = c.w * game.W;
-      const h = c.h * game.H;
-      ctx.save();
-      ctx.globalAlpha = c.a;
-      const cg = ctx.createLinearGradient(0, y - h, 0, y + h * 2);
-      cg.addColorStop(0, weatherColor([255,255,255], [136,118,161]));
-      cg.addColorStop(0.5, weatherColor([235,251,255], [70,61,102]));
-      cg.addColorStop(1, weatherColor([177,227,248], [49,38,73]));
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.ellipse(x, y + h * 0.35, w, h, 0, 0, TAU);
-      ctx.ellipse(x - w * 0.38, y + h * 0.28, w * 0.45, h * 0.82, 0, 0, TAU);
-      ctx.ellipse(x + w * 0.36, y + h * 0.4, w * 0.5, h * 0.72, 0, 0, TAU);
-      ctx.ellipse(x + w * 0.08, y - h * 0.15, w * 0.38, h * 0.9, 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
+    landscape.draw();
 
-    // 远处地平线光带
     const hz = ctx.createLinearGradient(0, game.viewHorizon - 30, 0, game.viewHorizon + 36);
     hz.addColorStop(0, 'rgba(255,255,255,0)');
     hz.addColorStop(0.52, 'rgba(255,255,255,.35)');
@@ -709,6 +639,11 @@ export function createScene(game, ctx, camera) {
 
     if (low) drawLowCloudBody(unit, height, cell.seed, z);
     else drawTallCloudBody(unit, height, cell.seed);
+    const [clear, storm] = clouds[Math.floor(Math.abs(cell.seed * 97)) % clouds.length];
+    const blend = game.weather?.blend ?? 0;
+    ctx.globalAlpha *= 0.64;
+    ctx.drawImage(blend > 0.5 ? storm : clear, -unit * 0.68, -height * 1.05, unit * 1.36, height * 1.15);
+
     ctx.restore();
   }
 
@@ -800,7 +735,7 @@ export function createScene(game, ctx, camera) {
     ctx.translate(0, wobble);
 
     // 背景光晕
-    const glowColor = '111,202,255';
+    const glowColor = '173,185,193';
     const glow = ctx.createRadialGradient(0, -h * 0.46, 0, 0, -h * 0.46, w * 0.95);
     glow.addColorStop(0, 'rgba(' + glowColor + ',' + 0.1 + ')');
     glow.addColorStop(0.55, 'rgba(' + glowColor + ',.035)');
@@ -811,11 +746,11 @@ export function createScene(game, ctx, camera) {
     ctx.fill();
 
     const body = ctx.createLinearGradient(0, -h, 0, 0);
-    body.addColorStop(0, '#fbffff');
-    body.addColorStop(0.32, '#dbeeff');
-    body.addColorStop(0.68, '#a7cce7');
-    body.addColorStop(0.9, '#7ba6c3');
-    body.addColorStop(1, '#4d718e');
+    body.addColorStop(0, '#fffef8');
+    body.addColorStop(0.32, '#e2e7e7');
+    body.addColorStop(0.68, '#bec8cb');
+    body.addColorStop(0.9, '#98a7af');
+    body.addColorStop(1, '#697a86');
 
     // 先铺一层连通的云体，再叠圆润的云团，避免高云出现“叠盘子”的缝隙。
     ctx.fillStyle = body;
@@ -896,23 +831,11 @@ export function createScene(game, ctx, camera) {
     ctx.translate(p.x, p.y - band * 0.50 - b.y * s);
     ctx.scale(b.dir * s, Math.min(s, band * 0.83));
 
-    // 飞行速度线
-    ctx.strokeStyle = 'rgba(185,237,255,.22)';
-    ctx.lineWidth = 0.022;
-    for (let i = 0; i < 3; i++) {
-      const sy = -0.11 + i * 0.1;
-      ctx.beginPath();
-      ctx.moveTo(-0.5, sy);
-      ctx.lineTo(-0.92 - i * 0.08, sy + 0.02);
-      ctx.stroke();
-    }
-
-    // 远侧翅膀
     const lift = 0.23 + wing * 0.64;
     const wingGrad = ctx.createLinearGradient(0, -lift, -0.9, 0.12);
-    wingGrad.addColorStop(0, b.hue ? '#ffe3ba' : '#e9fbff');
-    wingGrad.addColorStop(0.62, b.hue ? '#d99d70' : '#91c7d8');
-    wingGrad.addColorStop(1, b.hue ? '#583f46' : '#223d51');
+    wingGrad.addColorStop(0, b.hue ? '#c9b295' : '#f0eee6');
+    wingGrad.addColorStop(0.62, b.hue ? '#8c755e' : '#a8aba6');
+    wingGrad.addColorStop(1, b.hue ? '#583f46' : '#3c4445');
     ctx.fillStyle = wingGrad;
     ctx.strokeStyle = b.hue ? 'rgba(76,42,44,.5)' : 'rgba(19,40,54,.52)';
     ctx.lineWidth = 0.026;
@@ -939,11 +862,26 @@ export function createScene(game, ctx, camera) {
 
     // 翼尖深色分羽
     ctx.fillStyle = b.hue ? 'rgba(61,36,41,.84)' : 'rgba(25,48,64,.82)';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.translate(0, -0.12 - wing * 0.36);
+      for (let feather = 0; feather < 5; feather++) {
+        const x = 0.49 + feather * 0.056;
+        ctx.beginPath();
+        ctx.moveTo(x, 0.07);
+        ctx.quadraticCurveTo(x + 0.15, -0.02, x + 0.22, -0.065 - feather * 0.01);
+        ctx.quadraticCurveTo(x + 0.18, 0.045, x + 0.02, 0.105);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     ctx.beginPath();
-    ctx.ellipse(-0.8, -0.15 - wing * 0.3, 0.2, 0.055, -0.2, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(0.76, -0.11 - wing * 0.27, 0.19, 0.055, 0.2, 0, TAU);
+    ctx.moveTo(-0.19, 0.035);
+    ctx.lineTo(-0.52, 0.17);
+    ctx.lineTo(-0.48, 0.005);
+    ctx.lineTo(-0.22, -0.035);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(241,254,255,.26)';
@@ -958,13 +896,13 @@ export function createScene(game, ctx, camera) {
     // 鸟身与头
     const bodyGrad = ctx.createLinearGradient(-0.3, -0.15, 0.45, 0.18);
     if (b.hue) {
-      bodyGrad.addColorStop(0, '#fff0d8');
-      bodyGrad.addColorStop(0.62, '#e5a577');
-      bodyGrad.addColorStop(1, '#87534d');
+      bodyGrad.addColorStop(0, '#dfcdb3');
+      bodyGrad.addColorStop(0.62, '#ab9274');
+      bodyGrad.addColorStop(1, '#655245');
     } else {
-      bodyGrad.addColorStop(0, '#f4feff');
-      bodyGrad.addColorStop(0.6, '#a9d5e0');
-      bodyGrad.addColorStop(1, '#3c6174');
+      bodyGrad.addColorStop(0, '#f7f4e9');
+      bodyGrad.addColorStop(0.6, '#d1d2c9');
+      bodyGrad.addColorStop(1, '#687276');
     }
     ctx.fillStyle = bodyGrad;
     ctx.strokeStyle = b.hue ? 'rgba(91,54,49,.55)' : 'rgba(28,57,73,.55)';

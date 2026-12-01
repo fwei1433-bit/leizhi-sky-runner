@@ -39,10 +39,10 @@ const { buildBackground, render } = createScene(game, ctx, camera);
 
 function resize() {
   camera.resize();
-  buildBackground();
 }
 
 function resetWorld() {
+  buildBackground();
   game.distance = 0;
   game.prevDistance = 0;
   game.speed = game.diff.baseSpeed;

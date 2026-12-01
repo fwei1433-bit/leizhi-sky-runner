@@ -1618,7 +1618,6 @@ function createSession() {
     lastHudSync: 0,
     repairHealPulse: 0,
     skyClouds: [],
-    cloudBanks: [],
     lastT: performance.now()
   };
 }
@@ -2592,6 +2591,171 @@ function createHud(game, dom) {
 return { createHud };
 })();
 
+modules["landscape.js"] = (() => {
+const { clamp } = modules["math.js"];
+
+const PATCH = 26;
+const GROUND = -15;
+const FIELD = ['#778351', '#96915c', '#5b704a', '#a39465', '#6f7947'];
+const ROOFS = ['#9b7965', '#777e7c', '#a29d8d', '#685a51'];
+
+function noise(seed, x, z, salt = 0) {
+  let value = Math.imul(x ^ seed, 73856093) ^ Math.imul(z, 19349663) ^ Math.imul(salt, 83492791);
+  value = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+}
+
+function createLandscape(ctx, game, project) {
+  let seed = 0;
+  const sample = (x, z, salt) => noise(seed, x, z, salt);
+
+  function polygon(color, points) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (const point of points) ctx.lineTo(point.x, point.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function mountains() {
+    for (let layer = 0; layer < 3; layer++) {
+      const drift = game.distance * (0.002 + layer * 0.0011) + game.camX * 0.04;
+      const step = Math.max(24, game.W * 0.062);
+      const base = game.viewHorizon + game.H * (0.022 + layer * 0.016);
+      const ridge = [];
+      for (let i = -2; i <= Math.ceil(game.W / step) + 2; i++) {
+        const cell = i + Math.floor(drift);
+        const phase = cell / 4;
+        const t = phase - Math.floor(phase);
+        const a = sample(Math.floor(phase), layer, 8);
+        const b = sample(Math.floor(phase) + 1, layer, 8);
+        const range = a + (b - a) * t * t * (3 - 2 * t);
+        ridge.push({
+          x: (i - (drift - Math.floor(drift))) * step + game.viewOffsetX * 0.3,
+          y: base - game.H * (0.018 + range * 0.105) * (0.58 + sample(cell, layer) * 0.42)
+        });
+      }
+      polygon(['#a4afb0', '#83969a', '#667f7d'][layer], [
+        ...ridge, { x: game.W + step, y: base }, { x: -step * 3, y: base }
+      ]);
+      for (let i = 1; i < ridge.length - 1; i += 2) {
+        const peak = ridge[i];
+        polygon(['#b7bdb7', '#a0a9a1', '#83978a'][layer], [
+          ridge[i - 1], peak, { x: peak.x + step * 0.32, y: base },
+          { x: peak.x - step, y: base }
+        ]);
+      }
+    }
+  }
+
+  function draw() {
+    ctx.save();
+    const ground = ctx.createLinearGradient(0, game.viewHorizon, 0, game.H + 40);
+    ground.addColorStop(0, '#b1b8a4');
+    ground.addColorStop(1, '#626b48');
+    ctx.fillStyle = ground;
+    ctx.fillRect(-60, game.viewHorizon, game.W + 120, game.H + 100);
+    mountains();
+
+    const row = Math.floor(game.distance / PATCH);
+    for (let iz = row + 7; iz >= row - 1; iz--) {
+      const back = (iz + 1) * PATCH - game.distance;
+      if (back <= -4) continue;
+      const front = Math.max(-4, back - PATCH);
+      const width = Math.ceil((game.W * 0.6 + 220) / (project(0, GROUND, back).s * PATCH)) + 1;
+      for (let ix = -width; ix <= width; ix++) {
+        const left = ix * PATCH;
+        const at = (x, z, height = 0) => project(left + x, GROUND + height, z);
+        const corners = [at(0, front), at(PATCH, front), at(PATCH, back), at(0, back)];
+        if (corners.every(p => p.x < -60) || corners.every(p => p.x > game.W + 60)) continue;
+        const region = sample(Math.floor(ix / 2), Math.floor(iz / 2), 5);
+        const variant = Math.floor(sample(ix, iz, 3) * FIELD.length);
+        ctx.globalAlpha = clamp(1 - back / 235, 0, 1);
+        polygon(region < 0.25 ? '#85877b' : region < 0.49 ? '#596849' : FIELD[variant], corners);
+
+        if (region < 0.25) {
+          polygon('#646964', [at(0, back - 3), at(26, back - 3), at(26, back), at(0, back)]);
+          for (let i = 0; i < 5; i++) {
+            const x = 1 + i * 5 + sample(ix, iz, i + 20);
+            const z = back - 5 - sample(ix, iz, i + 30) * 16;
+            if (z - 3 < front) continue;
+            const w = 2.2 + sample(ix, iz, i + 40) * 2;
+            const h = 1.1 + sample(ix, iz, i + 50) * 1.7;
+            const a = at(x, z, h), b = at(x + w, z, h);
+            const c = at(x + w, z - 3, h), d = at(x, z - 3, h);
+            polygon('#555e59', [b, c, at(x + w, z - 3), at(x + w, z)]);
+            polygon('#c5bb9e', [c, d, at(x, z - 3), at(x + w, z - 3)]);
+            polygon(ROOFS[(variant + i) % ROOFS.length], [a, b, c, d]);
+            polygon('#4b5658', [
+              at(x + 0.4, z - 3, h * 0.7), at(x + w - 0.4, z - 3, h * 0.7),
+              at(x + w - 0.4, z - 3, h * 0.49), at(x + 0.4, z - 3, h * 0.49)
+            ]);
+          }
+        } else if (region < 0.49) {
+          const summit = at(7 + sample(ix, iz, 11) * 12, back - 9, 3 + sample(ix, iz, 12) * 5);
+          polygon('#78836a', [at(1, front), summit, at(6, back)]);
+          polygon('#435747', [summit, at(24, back - 3), at(23, front)]);
+          polygon('#657457', [summit, at(23, front), at(1, front)]);
+        } else {
+          for (let x = 2; x < 25; x += 3) {
+            polygon(variant % 2 ? '#777549' : '#515f40', [
+              at(x, front), at(x + 0.75, front), at(x + 0.75, back - 1), at(x, back - 1)
+            ]);
+          }
+          const margin = variant % 2 ? 0.55 : 0.9;
+          polygon('#9b906d', [at(0, back - margin), at(26, back - margin), at(26, back), at(0, back)]);
+        }
+      }
+    }
+    ctx.globalAlpha = (game.weather?.blend ?? 0) * 0.46;
+    ctx.fillStyle = '#292f3b';
+    ctx.fillRect(-60, game.viewHorizon - game.H * 0.13, game.W + 120, game.H * 0.8);
+    ctx.restore();
+  }
+
+  return { draw, reset: () => { seed = Math.floor(Math.random() * 0x80000000); } };
+}
+return { createLandscape };
+})();
+
+modules["cloud-art.js"] = (() => {
+const { TAU } = modules["math.js"];
+
+function makeCloud(seed, storm) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 168;
+  const ctx = canvas.getContext('2d');
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // Overlapping translucent volumes create soft edges and shaded undersides.
+  for (let i = 0; i < 110; i++) {
+    const x = (random() - 0.5) * 310;
+    const envelope = Math.sqrt(1 - (x / 170) ** 2);
+    const y = 105 - envelope * random() * 58;
+    const radius = (12 + random() * 37) * (0.45 + envelope * 0.55);
+    ctx.save();
+    ctx.translate(192 + x, y);
+    ctx.scale(1.25, 0.73);
+    const shade = ctx.createRadialGradient(-radius * 0.23, -radius * 0.38, 0, 0, 0, radius);
+    const lit = y < 71;
+    shade.addColorStop(0, storm ? (lit ? '#9b9faa' : '#606877') : (lit ? '#fffef8' : '#d0d9de'));
+    shade.addColorStop(0.55, storm ? 'rgba(92,100,116,.75)' : 'rgba(222,229,231,.82)');
+    shade.addColorStop(1, 'rgba(170,185,198,0)');
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  return canvas;
+}
+return { makeCloud };
+})();
+
 modules["helicopter.js"] = (() => {
 const { TAU, clamp } = modules["math.js"];
 
@@ -2601,7 +2765,7 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
   ctx.lineCap = 'round';
 
   // Landing skids and their support struts.
-  ctx.strokeStyle = '#17364e';
+  ctx.strokeStyle = '#303638';
   ctx.lineWidth = 5.5;
   for (const side of [-1, 1]) {
     const rail = 24 * side;
@@ -2610,6 +2774,14 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
     ctx.quadraticCurveTo(rail, -22, rail, -12);
     ctx.lineTo(rail, 34);
     ctx.stroke();
+    ctx.save();
+    ctx.strokeStyle = '#929993';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(rail - 1, -18);
+    ctx.lineTo(rail - 1, 31);
+    ctx.stroke();
+    ctx.restore();
     ctx.beginPath();
     ctx.moveTo(rail, -7);
     ctx.lineTo(side * 15, 1);
@@ -2620,8 +2792,8 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
 
   // Tail boom, stabilizer and tail rotor.
   const tail = ctx.createLinearGradient(-10, 20, 12, 61);
-  tail.addColorStop(0, '#f9a775');
-  tail.addColorStop(1, '#974747');
+  tail.addColorStop(0, '#d9d9cb');
+  tail.addColorStop(1, '#444b48');
   ctx.fillStyle = tail;
   ctx.beginPath();
   ctx.moveTo(-11, 13);
@@ -2630,7 +2802,7 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
   ctx.lineTo(-3, 66);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#c8e8ec';
+  ctx.fillStyle = '#777d76';
   ctx.beginPath();
   ctx.moveTo(-22, 43);
   ctx.lineTo(-7, 40);
@@ -2655,12 +2827,12 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
 
   // Fuselage and a wraparound windshield.
   const shell = ctx.createLinearGradient(-24, -30, 21, 32);
-  shell.addColorStop(0, '#fff6d7');
-  shell.addColorStop(0.29, '#ffd698');
-  shell.addColorStop(0.63, '#f18657');
-  shell.addColorStop(1, '#913848');
+  shell.addColorStop(0, '#f0ede1');
+  shell.addColorStop(0.29, '#d1d2c7');
+  shell.addColorStop(0.63, '#888e86');
+  shell.addColorStop(1, '#494f4d');
   ctx.fillStyle = shell;
-  ctx.strokeStyle = '#642e45';
+  ctx.strokeStyle = '#333936';
   ctx.lineWidth = 1.7;
   ctx.beginPath();
   ctx.moveTo(0, -39);
@@ -2672,10 +2844,42 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
   ctx.fill();
   ctx.stroke();
 
+  // Painted rescue band follows the taper of the cabin.
+  ctx.fillStyle = '#9b3826';
+  ctx.beginPath();
+  ctx.moveTo(-22, 4);
+  ctx.quadraticCurveTo(0, 10, 22, 4);
+  ctx.lineTo(21, 12);
+  ctx.quadraticCurveTo(0, 19, -21, 12);
+  ctx.closePath();
+  ctx.fill();
+
+  // Cabin door seams, inspection fasteners and grab handles.
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    ctx.strokeStyle = 'rgba(40,45,44,.65)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(7, -11);
+    ctx.lineTo(17, -7);
+    ctx.quadraticCurveTo(21, 8, 15, 19);
+    ctx.lineTo(7, 22);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = '#333b3c';
+    ctx.fillRect(12, 0, 4, 1.65);
+    ctx.fillStyle = '#e0dfd3';
+    for (let rivet = 0; rivet < 4; rivet++) {
+      ctx.fillRect(8, 3 + rivet * 4, 0.9, 0.9);
+    }
+    ctx.restore();
+  }
+
   const glass = ctx.createLinearGradient(-15, -32, 17, -5);
-  glass.addColorStop(0, '#c7fbff');
-  glass.addColorStop(0.43, '#4894b0');
-  glass.addColorStop(1, '#132e53');
+  glass.addColorStop(0, '#b5cacf');
+  glass.addColorStop(0.43, '#526970');
+  glass.addColorStop(1, '#202a30');
   ctx.fillStyle = glass;
   ctx.beginPath();
   ctx.moveTo(0, -34);
@@ -2683,7 +2887,7 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
   ctx.quadraticCurveTo(0, -16, 19, -9);
   ctx.bezierCurveTo(18, -23, 12, -34, 0, -34);
   ctx.fill();
-  ctx.strokeStyle = '#d9f7fb';
+  ctx.strokeStyle = '#839397';
   ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.moveTo(0, -33);
@@ -2700,10 +2904,24 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
     ctx.ellipse(side * 10, 16, 3, 5, -side * 0.21, 0, TAU);
     ctx.fill();
   }
-  ctx.fillStyle = '#582e40';
+  ctx.fillStyle = '#e2ded0';
   ctx.font = 'bold 9px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('05', 0, 27);
+  ctx.fillText('05', 0, 28);
+
+  // Transmission housing beneath the exposed rotor hub.
+  const cowling = ctx.createLinearGradient(-9, 0, 10, 0);
+  cowling.addColorStop(0, '#555d59');
+  cowling.addColorStop(0.38, '#c2c4b9');
+  cowling.addColorStop(1, '#404946');
+  ctx.fillStyle = cowling;
+  ctx.beginPath();
+  ctx.ellipse(0, -3, 9, 8, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#343b3a';
+  for (let vent = 0; vent < 3; vent++) {
+    ctx.fillRect(-4, vent * 1.6, 8, 0.8);
+  }
 
   const beacon = Math.sin(worldTime * (damaged ? 13 : 7)) > 0;
   ctx.fillStyle = beacon ? '#ff4f68' : '#832e4d';
@@ -2720,8 +2938,8 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
   ctx.scale(1, 0.49);
   const blur = clamp(rotorSpeed / 37, 0, 1);
   if (blur > 0.05) {
-    ctx.fillStyle = 'rgba(194,236,246,' + blur * 0.14 + ')';
-    ctx.strokeStyle = 'rgba(234,251,255,' + blur * 0.36 + ')';
+    ctx.fillStyle = 'rgba(194,236,246,' + blur * 0.065 + ')';
+    ctx.strokeStyle = 'rgba(234,251,255,' + blur * 0.16 + ')';
     ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.arc(0, 0, 59, 0, TAU);
@@ -2748,7 +2966,13 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
     ctx.stroke();
   }
   ctx.restore();
-  ctx.fillStyle = '#d9e7eb';
+  ctx.strokeStyle = '#3c4240';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-4, -3);
+  ctx.lineTo(4, -3);
+  ctx.stroke();
+  ctx.fillStyle = '#a7ada6';
   ctx.beginPath();
   ctx.arc(0, -3, 4.2, 0, TAU);
   ctx.fill();
@@ -2758,6 +2982,8 @@ return { drawHelicopter };
 })();
 
 modules["scene.js"] = (() => {
+const { createLandscape } = modules["landscape.js"];
+const { makeCloud } = modules["cloud-art.js"];
 const { LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, STATE } = modules["config.js"];
 const { TAU, clamp, lerp, rand, easeOutCubic, easeInCubic, easeInOutCubic } = modules["math.js"];
 
@@ -2767,91 +2993,40 @@ const { fieldStatus } = modules["lightning.js"];
 
 function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset } = camera;
+  const landscape = createLandscape(ctx, game, project);
+  const clouds = Array.from({ length: 8 }, (_, i) => [
+    makeCloud(812 + i * 3697, false), makeCloud(812 + i * 3697, true)
+  ]);
   const weatherColor = (clear, dark) => {
     const amount = game.weather?.blend ?? 0;
     return 'rgb(' + clear.map((channel, i) => Math.round(lerp(channel, dark[i], amount))).join(',') + ')';
   };
 
   function buildBackground() {
+    landscape.reset();
     game.skyClouds.length = 0;
     for (let i = 0; i < 18; i++) {
       game.skyClouds.push({
         x: rand(-0.12, 1.12),
         y: rand(0.02, 0.68),
-        s: rand(0.2, 1.18),
-        a: rand(0.18, 0.58),
+        s: rand(0.2, 1.55),
+        a: rand(0.42, 0.84),
         speed: rand(0.0005, 0.0024),
-        ph: rand(0, TAU),
-        shade: rand(0, 1)
-      });
-    }
-
-    game.cloudBanks.length = 0;
-    for (let i = 0; i < 15; i++) {
-      game.cloudBanks.push({
-        x: i / 14 + rand(-0.028, 0.028),
-        y: rand(-0.02, 0.04),
-        w: rand(0.07, 0.2),
-        h: rand(0.018, 0.057),
-        a: rand(0.32, 0.8),
         ph: rand(0, TAU)
       });
     }
 
   }
 
-  function drawDecorativeCloud(x, y, size, alpha, seed, detail = 1) {
-    if (size < 4 || alpha <= 0.005) return;
-    const puffs = [
-      [-0.34, -0.08, 0.25],
-      [-0.12, -0.18, 0.32],
-      [0.15, -0.1, 0.28],
-      [0.36, 0.01, 0.2],
-      [-0.05, 0.04, 0.34],
-      [-0.43, 0.08, 0.18]
-    ];
+  function drawDecorativeCloud(x, y, size, alpha, seed) {
+    const [clear, storm] = clouds[Math.floor(seed * 10) % clouds.length];
+    const blend = game.weather?.blend ?? 0;
     ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(size, size);
-    ctx.globalAlpha = alpha;
-    // 软阴影
-    ctx.fillStyle = 'rgba(74,143,201,.11)';
-    ctx.beginPath();
-    ctx.ellipse(0.02, 0.09, 0.74, 0.22, 0, 0, TAU);
-    ctx.fill();
-    // 云底冷影
-    ctx.fillStyle = 'rgba(113,187,230,.34)';
-    ctx.beginPath();
-    for (const [px, py, pr] of puffs) {
-      ctx.ellipse(px + 0.01, py + 0.055, pr * 1.1, pr * 0.58, 0, 0, TAU);
-    }
-    ctx.fill();
-    // 白色云团
-    const grad = ctx.createLinearGradient(0, -0.45, 0, 0.24);
-    grad.addColorStop(0, weatherColor([255,255,255], [137,117,169]));
-    grad.addColorStop(0.48, weatherColor([246,253,255], [86,72,123]));
-    grad.addColorStop(1, weatherColor([205,239,255], [46,42,82]));
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    for (const [px, py, pr] of puffs) {
-      ctx.ellipse(px, py, pr * 1.08, pr * 0.8, 0, 0, TAU);
-    }
-    ctx.fill();
-    // 高光与内部纹理
-    ctx.globalAlpha = alpha * lerp(0.46, 0.10, game.weather?.blend ?? 0);
-    ctx.fillStyle = 'rgba(255,255,255,.95)';
-    ctx.beginPath();
-    ctx.ellipse(-0.08 - seed * 0.06, -0.22, 0.2, 0.105, -0.03, 0, TAU);
-    ctx.ellipse(0.26, -0.14, 0.1, 0.06, 0.1, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(102,178,220,.18)';
-    ctx.lineWidth = 0.018;
-    if (detail > 0.5) {
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.ellipse(-0.2 + i * 0.2, 0.01 + i * 0.005, 0.16, 0.075, 0.02, 0.4, Math.PI - 0.1);
-        ctx.stroke();
-      }
+    ctx.globalAlpha = alpha * (1 - blend);
+    ctx.drawImage(clear, x - size * 1.7, y - size * 0.71, size * 3.4, size * 1.49);
+    if (blend > 0.01) {
+      ctx.globalAlpha = alpha * blend;
+      ctx.drawImage(storm, x - size * 1.7, y - size * 0.71, size * 3.4, size * 1.49);
     }
     ctx.restore();
   }
@@ -2860,10 +3035,10 @@ function createScene(game, ctx, camera) {
     const sunX = game.W * 0.76;
     const sunY = Math.max(game.H * 0.07, game.viewHorizon - game.H * 0.085);
     const sky = ctx.createLinearGradient(0, 0, 0, game.H);
-    sky.addColorStop(0, weatherColor([30,112,230], [29,17,61]));
-    sky.addColorStop(0.2, weatherColor([51,143,244], [58,35,101]));
-    sky.addColorStop(0.42, weatherColor([107,196,255], [107,64,147]));
-    sky.addColorStop(0.62, weatherColor([183,234,255], [148,107,179]));
+    sky.addColorStop(0, weatherColor([65,111,151], [33,39,51]));
+    sky.addColorStop(0.2, weatherColor([91,143,180], [53,62,77]));
+    sky.addColorStop(0.42, weatherColor([133,176,201], [76,84,97]));
+    sky.addColorStop(0.62, weatherColor([192,212,218], [101,109,121]));
     sky.addColorStop(0.8, weatherColor([230,249,255], [190,155,206]));
     sky.addColorStop(1, weatherColor([180,232,255], [106,78,147]));
     ctx.fillStyle = sky;
@@ -2895,32 +3070,11 @@ function createScene(game, ctx, camera) {
       const x = (wrapped - 0.15) * game.W + Math.sin(game.worldTime * 0.08 + sc.ph) * 12;
       const y = sc.y * game.H + Math.sin(game.worldTime * 0.12 + sc.ph) * 3;
       const size = sc.s * Math.min(game.W, game.H) * 0.095;
-      drawDecorativeCloud(x, y, size, sc.a, sc.ph, sc.shade);
+      drawDecorativeCloud(x, y, size, sc.a, sc.ph);
     }
 
-    // 地平线云海
-    for (const c of game.cloudBanks) {
-      const x = c.x * game.W + Math.sin(game.worldTime * 0.12 + c.ph) * 5;
-      const y = game.viewHorizon + c.y * game.H;
-      const w = c.w * game.W;
-      const h = c.h * game.H;
-      ctx.save();
-      ctx.globalAlpha = c.a;
-      const cg = ctx.createLinearGradient(0, y - h, 0, y + h * 2);
-      cg.addColorStop(0, weatherColor([255,255,255], [136,118,161]));
-      cg.addColorStop(0.5, weatherColor([235,251,255], [70,61,102]));
-      cg.addColorStop(1, weatherColor([177,227,248], [49,38,73]));
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.ellipse(x, y + h * 0.35, w, h, 0, 0, TAU);
-      ctx.ellipse(x - w * 0.38, y + h * 0.28, w * 0.45, h * 0.82, 0, 0, TAU);
-      ctx.ellipse(x + w * 0.36, y + h * 0.4, w * 0.5, h * 0.72, 0, 0, TAU);
-      ctx.ellipse(x + w * 0.08, y - h * 0.15, w * 0.38, h * 0.9, 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
+    landscape.draw();
 
-    // 远处地平线光带
     const hz = ctx.createLinearGradient(0, game.viewHorizon - 30, 0, game.viewHorizon + 36);
     hz.addColorStop(0, 'rgba(255,255,255,0)');
     hz.addColorStop(0.52, 'rgba(255,255,255,.35)');
@@ -3469,6 +3623,11 @@ function createScene(game, ctx, camera) {
 
     if (low) drawLowCloudBody(unit, height, cell.seed, z);
     else drawTallCloudBody(unit, height, cell.seed);
+    const [clear, storm] = clouds[Math.floor(Math.abs(cell.seed * 97)) % clouds.length];
+    const blend = game.weather?.blend ?? 0;
+    ctx.globalAlpha *= 0.64;
+    ctx.drawImage(blend > 0.5 ? storm : clear, -unit * 0.68, -height * 1.05, unit * 1.36, height * 1.15);
+
     ctx.restore();
   }
 
@@ -3560,7 +3719,7 @@ function createScene(game, ctx, camera) {
     ctx.translate(0, wobble);
 
     // 背景光晕
-    const glowColor = '111,202,255';
+    const glowColor = '173,185,193';
     const glow = ctx.createRadialGradient(0, -h * 0.46, 0, 0, -h * 0.46, w * 0.95);
     glow.addColorStop(0, 'rgba(' + glowColor + ',' + 0.1 + ')');
     glow.addColorStop(0.55, 'rgba(' + glowColor + ',.035)');
@@ -3571,11 +3730,11 @@ function createScene(game, ctx, camera) {
     ctx.fill();
 
     const body = ctx.createLinearGradient(0, -h, 0, 0);
-    body.addColorStop(0, '#fbffff');
-    body.addColorStop(0.32, '#dbeeff');
-    body.addColorStop(0.68, '#a7cce7');
-    body.addColorStop(0.9, '#7ba6c3');
-    body.addColorStop(1, '#4d718e');
+    body.addColorStop(0, '#fffef8');
+    body.addColorStop(0.32, '#e2e7e7');
+    body.addColorStop(0.68, '#bec8cb');
+    body.addColorStop(0.9, '#98a7af');
+    body.addColorStop(1, '#697a86');
 
     // 先铺一层连通的云体，再叠圆润的云团，避免高云出现“叠盘子”的缝隙。
     ctx.fillStyle = body;
@@ -3656,23 +3815,11 @@ function createScene(game, ctx, camera) {
     ctx.translate(p.x, p.y - band * 0.50 - b.y * s);
     ctx.scale(b.dir * s, Math.min(s, band * 0.83));
 
-    // 飞行速度线
-    ctx.strokeStyle = 'rgba(185,237,255,.22)';
-    ctx.lineWidth = 0.022;
-    for (let i = 0; i < 3; i++) {
-      const sy = -0.11 + i * 0.1;
-      ctx.beginPath();
-      ctx.moveTo(-0.5, sy);
-      ctx.lineTo(-0.92 - i * 0.08, sy + 0.02);
-      ctx.stroke();
-    }
-
-    // 远侧翅膀
     const lift = 0.23 + wing * 0.64;
     const wingGrad = ctx.createLinearGradient(0, -lift, -0.9, 0.12);
-    wingGrad.addColorStop(0, b.hue ? '#ffe3ba' : '#e9fbff');
-    wingGrad.addColorStop(0.62, b.hue ? '#d99d70' : '#91c7d8');
-    wingGrad.addColorStop(1, b.hue ? '#583f46' : '#223d51');
+    wingGrad.addColorStop(0, b.hue ? '#c9b295' : '#f0eee6');
+    wingGrad.addColorStop(0.62, b.hue ? '#8c755e' : '#a8aba6');
+    wingGrad.addColorStop(1, b.hue ? '#583f46' : '#3c4445');
     ctx.fillStyle = wingGrad;
     ctx.strokeStyle = b.hue ? 'rgba(76,42,44,.5)' : 'rgba(19,40,54,.52)';
     ctx.lineWidth = 0.026;
@@ -3699,11 +3846,26 @@ function createScene(game, ctx, camera) {
 
     // 翼尖深色分羽
     ctx.fillStyle = b.hue ? 'rgba(61,36,41,.84)' : 'rgba(25,48,64,.82)';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.translate(0, -0.12 - wing * 0.36);
+      for (let feather = 0; feather < 5; feather++) {
+        const x = 0.49 + feather * 0.056;
+        ctx.beginPath();
+        ctx.moveTo(x, 0.07);
+        ctx.quadraticCurveTo(x + 0.15, -0.02, x + 0.22, -0.065 - feather * 0.01);
+        ctx.quadraticCurveTo(x + 0.18, 0.045, x + 0.02, 0.105);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     ctx.beginPath();
-    ctx.ellipse(-0.8, -0.15 - wing * 0.3, 0.2, 0.055, -0.2, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(0.76, -0.11 - wing * 0.27, 0.19, 0.055, 0.2, 0, TAU);
+    ctx.moveTo(-0.19, 0.035);
+    ctx.lineTo(-0.52, 0.17);
+    ctx.lineTo(-0.48, 0.005);
+    ctx.lineTo(-0.22, -0.035);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(241,254,255,.26)';
@@ -3718,13 +3880,13 @@ function createScene(game, ctx, camera) {
     // 鸟身与头
     const bodyGrad = ctx.createLinearGradient(-0.3, -0.15, 0.45, 0.18);
     if (b.hue) {
-      bodyGrad.addColorStop(0, '#fff0d8');
-      bodyGrad.addColorStop(0.62, '#e5a577');
-      bodyGrad.addColorStop(1, '#87534d');
+      bodyGrad.addColorStop(0, '#dfcdb3');
+      bodyGrad.addColorStop(0.62, '#ab9274');
+      bodyGrad.addColorStop(1, '#655245');
     } else {
-      bodyGrad.addColorStop(0, '#f4feff');
-      bodyGrad.addColorStop(0.6, '#a9d5e0');
-      bodyGrad.addColorStop(1, '#3c6174');
+      bodyGrad.addColorStop(0, '#f7f4e9');
+      bodyGrad.addColorStop(0.6, '#d1d2c9');
+      bodyGrad.addColorStop(1, '#687276');
     }
     ctx.fillStyle = bodyGrad;
     ctx.strokeStyle = b.hue ? 'rgba(91,54,49,.55)' : 'rgba(28,57,73,.55)';
@@ -4537,10 +4699,10 @@ const { buildBackground, render } = createScene(game, ctx, camera);
 
 function resize() {
   camera.resize();
-  buildBackground();
 }
 
 function resetWorld() {
+  buildBackground();
   game.distance = 0;
   game.prevDistance = 0;
   game.speed = game.diff.baseSpeed;
