@@ -17,6 +17,8 @@ import { createCamera } from './camera.js';
 import { createEffects } from './effects.js';
 import { createHud } from './hud.js';
 import { createScene } from './scene.js';
+import { createHomeScene, getShowcaseLayout } from './home-scene.js';
+import { bindShowcaseDrag, createShowcaseOrbit } from './showcase-orbit.js';
 import { bindInput } from './input.js';
 
 const canvas = document.getElementById('game');
@@ -35,10 +37,31 @@ const {
   updateParticles, updateScreenEffects, createExplosion, spawnTakeoffVapor
 } = createEffects(game, camera);
 const { updateBuffHud, updateHud, showCoinGain, updateDifficultyUI, updateLightningHud } = createHud(game, dom);
-const { buildBackground, render } = createScene(game, ctx, camera);
+const { buildBackground, drawDecorativeCloud, render } = createScene(game, ctx, camera);
+const renderHome = createHomeScene(game, ctx, drawDecorativeCloud);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const showcaseOrbit = createShowcaseOrbit();
+const cancelShowcaseDrag = bindShowcaseDrag(dom.aircraftGrip, showcaseOrbit, () => !reducedMotion.matches);
+let menuTime = 0;
+let lastMenuRender = -Infinity;
+let lastMenuAngle = NaN;
+let frameId = 0;
+
+function paintShowcase(now = performance.now()) {
+  lastMenuAngle = showcaseOrbit.angle;
+  lastMenuRender = now;
+  renderHome(menuTime, lastMenuAngle);
+}
 
 function resize() {
   camera.resize();
+  const { x, y, scale, compact } = getShowcaseLayout(game.W, game.H);
+  const left = Math.max(0, x - scale * 4.05);
+  const top = Math.max(0, y - scale * 3.15);
+  const right = Math.min(game.W, x + scale * 4.05);
+  const bottom = Math.min(game.H, y + scale * (compact ? 2.63 : 2.37));
+  Object.assign(dom.aircraftGrip.style, { left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' });
+  if (game.state === STATE.READY) paintShowcase();
 }
 
 function resetWorld() {
@@ -138,23 +161,38 @@ function setDifficulty(key, persist = true) {
 
 function setMode(view, focus = true) {
   const previousView = game.menuView;
+  if (view !== 'home') cancelShowcaseDrag();
   game.menuView = view;
-  if (view !== 'home') game.mode = view;
+  if (view === 'levels' || view === 'endless') game.mode = view;
   dom.startScreen.dataset.view = view;
   dom.homeMenu.hidden = view !== 'home';
   dom.menuTopbar.hidden = view === 'home';
   dom.levelMenu.hidden = view !== 'levels';
   dom.endlessMenu.hidden = view !== 'endless';
+  dom.settingsMenu.hidden = view !== 'settings';
   dom.startScreen.scrollTop = 0;
   if (view === 'levels') levelMap.open();
+  if ((view === 'home' || view === 'settings') && game.W > 1) paintShowcase();
   if (!focus) return;
   if (view === 'home') {
-    (previousView === 'endless' ? dom.endlessMode : dom.levelMode).focus();
+    const entry = { levels: dom.levelMode, endless: dom.endlessMode, settings: dom.settingsMode };
+    entry[previousView]?.focus({ preventScroll: true });
   } else if (view === 'levels') {
     dom.levelGrid.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  } else if (view === 'settings') {
+    dom.musicLevel.focus({ preventScroll: true });
   } else {
     dom.difficultyOptions.querySelector('.active')?.focus({ preventScroll: true });
   }
+}
+
+function exitGame() {
+  cancelShowcaseDrag();
+  cancelAnimationFrame(frameId);
+  sound.pauseMusic(true);
+  sound.stopCrashEffect();
+  if (window.opener) window.close();
+  if (!window.closed) window.location.replace('about:blank');
 }
 
 function renderLevelMenu() {
@@ -201,6 +239,7 @@ function returnToMenu() {
 }
 
 function beginRun() {
+  cancelShowcaseDrag();
   sound.playMusic(true);
   sound.start();
   game.level = game.mode === 'levels' ? getLevel(game.selectedLevel) : null;
@@ -714,19 +753,22 @@ function update(dt) {
   if (game.state !== STATE.PLAYING) return;
 
   if (game.level) dt = Math.min(dt, Math.max(0, LEVEL_SECONDS - game.runSeconds));
+  const previousSeconds = game.runSeconds;
   game.runSeconds += dt;
   game.rotorSpeed = game.boostTimer > 0 ? 49 : 37;
   game.prevDistance = game.distance;
   const boostSpeedMult = game.boostTimer > 0 ? 1.58 : 1;
   const naturalSpeed = flightSpeed(game.diff, game.runSeconds);
+  const naturalDistance = levelDistance(game.diff, game.runSeconds);
   if (game.level) {
     game.speed = naturalSpeed;
-    game.distance = levelDistance(game.level, game.runSeconds);
+    game.distance = naturalDistance;
   } else {
     game.speed = game.boostTimer > 0 || game.boostView > 0.01
       ? damp(game.speed, naturalSpeed * boostSpeedMult, game.boostTimer > 0 ? 2.8 : 2.2, dt)
       : naturalSpeed;
-    game.distance += game.speed * dt;
+    // Use the same base distance as the track validator, plus any boost movement.
+    game.distance += naturalDistance - levelDistance(game.diff, previousSeconds) + (game.speed - naturalSpeed) * dt;
   }
   game.runScore = Math.floor(game.distance * 0.72);
 
@@ -806,11 +848,20 @@ function saveBest(value) {
 function frame(now) {
   const dt = clamp((now - game.lastT) / 1000, 0, 0.05);
   game.lastT = now;
-  if (game.state !== STATE.PAUSED && game.state !== STATE.READY) {
-    update(dt);
+  if (game.state === STATE.READY) {
+    const showingAircraft = game.menuView === 'home' || game.menuView === 'settings';
+    if (showingAircraft) {
+      const animate = !reducedMotion.matches;
+      if (animate) menuTime += dt;
+      showcaseOrbit.advance(dt, animate);
+      const interval = showcaseOrbit.held ? 15 : 32;
+      if ((animate || showcaseOrbit.angle !== lastMenuAngle) && now - lastMenuRender >= interval) paintShowcase(now);
+    }
+  } else {
+    if (game.state !== STATE.PAUSED) update(dt);
+    render();
   }
-  if (game.state !== STATE.READY) render();
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
 }
 
 function init() {
@@ -833,7 +884,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, setDifficulty, setMode, selectLevel, returnToMenu
+    beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;
   resetWorld();
@@ -842,8 +893,9 @@ function init() {
   dom.pauseScreen.classList.add('hidden');
   dom.startScreen.classList.remove('hidden');
   document.body.classList.remove('is-playing');
+  paintShowcase();
   game.lastT = performance.now();
-  requestAnimationFrame(frame);
+  frameId = requestAnimationFrame(frame);
 }
 
 init();

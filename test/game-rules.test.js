@@ -91,7 +91,8 @@ test('track segments limit cloud stacks and connect both a jump route and a grou
       const segments = [];
       const cloudRuns = Array(LANE_COUNT).fill(0);
       let lastIndex = -1;
-      for (let distance = 0; distance < (profile.finish ?? 1900); distance += ROW_GAP * 3) {
+      const end = profile.finish ?? levelDistance(profile, profile.timeToMaxSpeed + 20);
+      for (let distance = 0; distance < end; distance += ROW_GAP * 3) {
         for (const row of track.advance(distance)) {
           if (row.index <= lastIndex) continue;
           lastIndex = row.index;
@@ -146,12 +147,39 @@ test('birds fade in above and ahead of the track and finish entering before the 
   }
 });
 
+test('endless speed builds steadily across five difficulties and stays at the cap', () => {
+  const profiles = Object.values(DIFFICULTIES);
+  for (const [index, profile] of profiles.entries()) {
+    const { baseSpeed, maxSpeed, timeToMaxSpeed } = profile;
+    assert.ok(timeToMaxSpeed >= 120 && timeToMaxSpeed <= 180);
+    assert.equal(flightSpeed(profile, 0), baseSpeed);
+    assert.equal(flightSpeed(profile, timeToMaxSpeed / 2), (baseSpeed + maxSpeed) / 2);
+    assert.equal(flightSpeed(profile, timeToMaxSpeed), maxSpeed);
+    assert.equal(flightSpeed(profile, 600), maxSpeed);
+    assert.equal(levelDistance(profile, timeToMaxSpeed + 10) - levelDistance(profile, timeToMaxSpeed), 10 * maxSpeed);
+
+    const earlyGain = flightSpeed(profile, 30) - baseSpeed;
+    assert.ok(earlyGain / baseSpeed < 0.22);
+    assert.ok(Math.abs(flightSpeed(profile, 60) - flightSpeed(profile, 30) - earlyGain) < 1e-9);
+    for (const time of [0, 30, 60, 120, 160, 180, 600]) {
+      if (index > 0) assert.ok(flightSpeed(profile, time) > flightSpeed(profiles[index - 1], time));
+    }
+
+    const capDistance = levelDistance(profile, timeToMaxSpeed);
+    const [before, after] = trackTimeline(profile, capDistance - ROW_GAP / 2, 2);
+    assert.ok(Math.abs(before.end - timeToMaxSpeed) < 1e-8);
+    assert.ok(Math.abs(after.end - after.start - ROW_GAP / maxSpeed) < 1e-8);
+  }
+});
+
 test('every 60-second level has a clear finish and a fixed reachable coin budget', () => {
   assert.equal(getLevel(1).coins, 100);
   assert.equal(getLevel(20).coins, 300);
   assert.equal(getLevel(1).obstacleFactor, DIFFICULTIES.normal.obstacleFactor);
-  for (const time of [0, 10, 30, 60]) {
-    assert.equal(flightSpeed(getLevel(15), time), flightSpeed(DIFFICULTIES.expert, time));
+  for (const [number, base, max, ramp] of [[1, 23, 35, 50], [15, 34, 56, 29], [20, 39, 66, 24]]) {
+    const level = getLevel(number);
+    assert.deepEqual([level.baseSpeed, level.maxSpeed, level.rampSeconds], [base, max, ramp]);
+    assert.ok(Math.abs(flightSpeed(level, 60) - (max - (max - base) * Math.exp(-60 / ramp))) < 1e-9);
   }
   for (const parameter of ['severity', 'obstacleFactor', 'laneChangeChance', 'birdGap', 'birdStart', 'stormStart']) {
     assert.equal(getLevel(15)[parameter], DIFFICULTIES.expert[parameter]);

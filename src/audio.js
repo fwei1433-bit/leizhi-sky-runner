@@ -15,6 +15,7 @@ export function createAudio(dom) {
     .catch(() => null);
   let musicVolume = MUSIC_LEVEL;
   music.volume = musicVolume;
+  let musicGain = null;
   let fadeFrame = 0;
   let crashBuffer = null;
   let crashSource = null;
@@ -22,6 +23,7 @@ export function createAudio(dom) {
   const sound = {
     ac: null,
     master: null,
+    effectsGain: null,
     muted: false,
     noiseBuf: null,
     ready: false,
@@ -38,6 +40,9 @@ export function createAudio(dom) {
         this.master = this.ac.createGain();
         this.master.gain.value = this.muted ? 0 : 0.5;
         this.master.connect(this.ac.destination);
+        this.effectsGain = this.ac.createGain();
+        this.effectsGain.gain.value = dom.effectsLevel.valueAsNumber / 10;
+        this.effectsGain.connect(this.master);
         this.ready = true;
         this.makeNoise();
         crashData
@@ -46,9 +51,10 @@ export function createAudio(dom) {
           .catch(() => {});
         try {
           const gain = this.ac.createGain();
-          gain.gain.value = MUSIC_LEVEL;
+          gain.gain.value = MUSIC_LEVEL * dom.musicLevel.valueAsNumber / 10;
           this.ac.createMediaElementSource(music).connect(gain);
           gain.connect(this.master);
+          musicGain = gain;
           musicVolume = 1;
           music.volume = musicVolume;
         } catch (_) {
@@ -111,7 +117,7 @@ export function createAudio(dom) {
         if (hold > 0) gain.gain.setValueAtTime(peak, t0 + 0.012 + hold);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         osc.connect(gain);
-        gain.connect(this.master);
+        gain.connect(this.effectsGain);
         osc.start(t0);
         osc.stop(t0 + dur + 0.03);
       } catch (_) {}
@@ -133,7 +139,7 @@ export function createAudio(dom) {
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(this.master);
+        gain.connect(this.effectsGain);
         src.start(t0);
         src.stop(t0 + dur + 0.04);
       } catch (_) {}
@@ -246,7 +252,7 @@ export function createAudio(dom) {
     gain.gain.setValueAtTime(0.85, now + duration - 0.025);
     gain.gain.linearRampToValueAtTime(0, now + duration);
     source.connect(gain);
-    gain.connect(sound.master);
+    gain.connect(sound.effectsGain);
     source.onended = () => { if (crashSource === source) crashSource = null; };
     crashSource = source;
     source.start(now, start, end - start);
@@ -255,6 +261,34 @@ export function createAudio(dom) {
   window.addEventListener('pagehide', () => {
     sound.pauseMusic();
     sound.stopCrashEffect();
+  });
+
+  function bindVolume(input, output, key, apply) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null && /^(?:[0-9]|10)$/.test(raw)) input.value = raw;
+    } catch (_) {}
+    const update = () => {
+      output.value = input.value;
+      apply(input.valueAsNumber / 10);
+    };
+    input.addEventListener('input', () => {
+      update();
+      try { localStorage.setItem(key, input.value); } catch (_) {}
+    });
+    update();
+  }
+
+  bindVolume(dom.musicLevel, dom.musicValue, 'skyRunnerMusicLevel', level => {
+    if (musicGain) {
+      musicGain.gain.setTargetAtTime(MUSIC_LEVEL * level, sound.ac.currentTime, 0.02);
+    } else {
+      musicVolume = MUSIC_LEVEL * level;
+      music.volume = musicVolume;
+    }
+  });
+  bindVolume(dom.effectsLevel, dom.effectsValue, 'skyRunnerEffectsLevel', level => {
+    sound.effectsGain?.gain.setTargetAtTime(level, sound.ac.currentTime, 0.02);
   });
 
   function updateMuteButton() {
