@@ -36,6 +36,7 @@ const FRAGMENT = `
   uniform vec2 uTile;
   uniform float uTerrain;
   uniform float uStorm;
+  uniform float uScenic;
   varying vec3 vSurface;
   varying vec3 vLocal;
   varying float vDepth;
@@ -76,6 +77,12 @@ const FRAGMENT = `
     float haze = 1.0 - exp(-vDepth * (0.00142 + uStorm * 0.0011));
     float opacity = 1.0 - smoothstep(540.0, 715.0, vDepth);
     color = mix(color * mix(vec3(1.0), vec3(0.60, 0.43, 0.69), uStorm), air, haze);
+    if (uScenic > 0.5) {
+      // Fog follows terrain elevation, leaving a soft shoulder around the range.
+      float mountain = smoothstep(-14.0, 9.0, vLocal.z);
+      color = mix(vec3(0.67, 0.77, 0.84), color, 0.43 + mountain * 0.42);
+      opacity *= mountain;
+    }
     gl_FragColor = vec4(color, opacity);
   }
 `;
@@ -147,7 +154,7 @@ export function createLandRenderer(game, camera) {
   function setup() {
     const program = makeProgram(gl);
     const uniforms = Object.fromEntries(
-      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm']
+      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm', 'Scenic']
         .map(name => [name, gl.getUniformLocation(program, 'u' + name)])
     );
     const indices = terrainIndices();
@@ -205,7 +212,7 @@ export function createLandRenderer(game, camera) {
     gl.vertexAttribPointer(state.surface, 3, gl.FLOAT, false, STRIDE, 12);
   }
 
-  function render(ctx) {
+  function render(ctx, mountainsOnly = false) {
     if (gl.isContextLost()) return false;
     const ratio = Math.min(1, 1120 / game.W, 690 / game.H);
     const w = Math.max(1, Math.round(game.W * ratio));
@@ -231,6 +238,7 @@ export function createLandRenderer(game, camera) {
     gl.uniform3f(uniforms.Camera, view.height, view.cos, view.sin);
     gl.uniform1f(uniforms.Storm, game.weather?.blend ?? 0);
     gl.uniform1i(uniforms.Land, 0);
+    gl.uniform1f(uniforms.Scenic, Number(mountainsOnly));
     gl.activeTexture(gl.TEXTURE0);
 
     const visible = [];
@@ -264,7 +272,7 @@ export function createLandRenderer(game, camera) {
       gl.bindTexture(gl.TEXTURE_2D, chunk.texture);
       bindVertices(chunk.ground);
       gl.drawElements(gl.TRIANGLES, state.count, gl.UNSIGNED_SHORT, 0);
-      if (chunk.count) {
+      if (!mountainsOnly && chunk.count) {
         gl.uniform1f(uniforms.Terrain, 0);
         bindVertices(chunk.buildings);
         gl.drawArrays(gl.TRIANGLES, 0, chunk.count);

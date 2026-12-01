@@ -1715,6 +1715,7 @@ function createAudio(dom) {
   music.volume = MUSIC_LEVEL;
   let musicGain = null;
   let duckUntil = 0;
+  let musicInterrupted = false;
 
   const sound = {
     ac: null,
@@ -1771,7 +1772,12 @@ function createAudio(dom) {
       updateMuteButton();
     },
 
-    playMusic() {
+    playMusic(newFlight = false) {
+      if (newFlight) {
+        this.pauseMusic(true);
+        musicInterrupted = false;
+      }
+      if (musicInterrupted) return;
       this.init();
       music.muted = this.muted;
       music.play().catch(() => {});
@@ -1841,6 +1847,15 @@ function createAudio(dom) {
     lane() {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
+    cloudHit() {
+      musicInterrupted = true;
+      this.pauseMusic();
+      this.tone(330, 0.48, 'triangle', 0.115, -273);
+      this.tone(495, 0.38, 'sine', 0.065, -410, 0.012);
+      this.tone(165, 0.52, 'sine', 0.056, -127, 0.024);
+      this.noise(0.30, 0.042, 640, 'lowpass', 0.025);
+    },
+
     hit() {
       this.noise(0.24, 0.12, 660, 'bandpass');
       this.tone(145, 0.25, 'sawtooth', 0.065, -75);
@@ -2762,6 +2777,58 @@ function createHud(game, dom) {
 return { createHud };
 })();
 
+modules["fair-clouds.js"] = (() => {
+function makeFairCloud(seed) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 152;
+  const ctx = canvas.getContext('2d');
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  const heads = [];
+  for (let i = 0; i < 10; i++) {
+    const x = 51 + i * 31 + (random() - 0.5) * 19;
+    const middle = Math.sin(i / 9 * Math.PI) ** 0.7;
+    const rx = 20 + random() * 23;
+    const ry = (15 + random() * 18) * (0.6 + middle * 0.63);
+    heads.push({ x, y: 102 - middle * (17 + random() * 29), rx, ry });
+  }
+
+  ctx.beginPath();
+  const tilt = (random() - 0.5) * 0.10;
+  ctx.ellipse(192, 106, 158, 22, tilt, 0, Math.PI * 2);
+  ctx.moveTo(192 + 132 * Math.cos(tilt * 0.55), 88 + 132 * Math.sin(tilt * 0.55));
+  ctx.ellipse(192, 88, 132, 29, tilt * 0.55, 0, Math.PI * 2);
+  for (const { x, y, rx, ry } of heads) {
+    ctx.moveTo(x + rx, y);
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  }
+  const body = ctx.createLinearGradient(0, 27, 0, 145);
+  body.addColorStop(0, '#f6fbff');
+  body.addColorStop(0.45, '#eef6fc');
+  body.addColorStop(0.75, '#ccdfed');
+  body.addColorStop(1, 'rgba(168,198,222,0)');
+  ctx.fillStyle = body;
+  ctx.filter = 'blur(2.7px)';
+  ctx.fill();
+  ctx.filter = 'none';
+  ctx.clip();
+
+  for (const { x, y, rx, ry } of heads) {
+    const highlight = ctx.createRadialGradient(x - rx * 0.25, y - ry * 0.72, 0, x, y, rx);
+    highlight.addColorStop(0, 'rgba(255,255,255,.45)');
+    highlight.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = highlight;
+    ctx.fillRect(x - rx, y - ry, rx * 2, ry * 1.5);
+  }
+  return canvas;
+}
+return { makeFairCloud };
+})();
+
 modules["land-use.js"] = (() => {
 const { BLOCK, CHUNK } = modules["geography.js"];
 
@@ -3081,6 +3148,7 @@ const FRAGMENT = `
   uniform vec2 uTile;
   uniform float uTerrain;
   uniform float uStorm;
+  uniform float uScenic;
   varying vec3 vSurface;
   varying vec3 vLocal;
   varying float vDepth;
@@ -3121,6 +3189,12 @@ const FRAGMENT = `
     float haze = 1.0 - exp(-vDepth * (0.00142 + uStorm * 0.0011));
     float opacity = 1.0 - smoothstep(540.0, 715.0, vDepth);
     color = mix(color * mix(vec3(1.0), vec3(0.60, 0.43, 0.69), uStorm), air, haze);
+    if (uScenic > 0.5) {
+      // Fog follows terrain elevation, leaving a soft shoulder around the range.
+      float mountain = smoothstep(-14.0, 9.0, vLocal.z);
+      color = mix(vec3(0.67, 0.77, 0.84), color, 0.43 + mountain * 0.42);
+      opacity *= mountain;
+    }
     gl_FragColor = vec4(color, opacity);
   }
 `;
@@ -3192,7 +3266,7 @@ function createLandRenderer(game, camera) {
   function setup() {
     const program = makeProgram(gl);
     const uniforms = Object.fromEntries(
-      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm']
+      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm', 'Scenic']
         .map(name => [name, gl.getUniformLocation(program, 'u' + name)])
     );
     const indices = terrainIndices();
@@ -3250,7 +3324,7 @@ function createLandRenderer(game, camera) {
     gl.vertexAttribPointer(state.surface, 3, gl.FLOAT, false, STRIDE, 12);
   }
 
-  function render(ctx) {
+  function render(ctx, mountainsOnly = false) {
     if (gl.isContextLost()) return false;
     const ratio = Math.min(1, 1120 / game.W, 690 / game.H);
     const w = Math.max(1, Math.round(game.W * ratio));
@@ -3276,6 +3350,7 @@ function createLandRenderer(game, camera) {
     gl.uniform3f(uniforms.Camera, view.height, view.cos, view.sin);
     gl.uniform1f(uniforms.Storm, game.weather?.blend ?? 0);
     gl.uniform1i(uniforms.Land, 0);
+    gl.uniform1f(uniforms.Scenic, Number(mountainsOnly));
     gl.activeTexture(gl.TEXTURE0);
 
     const visible = [];
@@ -3309,7 +3384,7 @@ function createLandRenderer(game, camera) {
       gl.bindTexture(gl.TEXTURE_2D, chunk.texture);
       bindVertices(chunk.ground);
       gl.drawElements(gl.TRIANGLES, state.count, gl.UNSIGNED_SHORT, 0);
-      if (chunk.count) {
+      if (!mountainsOnly && chunk.count) {
         gl.uniform1f(uniforms.Terrain, 0);
         bindVertices(chunk.buildings);
         gl.drawArrays(gl.TRIANGLES, 0, chunk.count);
@@ -3648,6 +3723,7 @@ return { drawHelicopter };
 })();
 
 modules["scene.js"] = (() => {
+const { makeFairCloud } = modules["fair-clouds.js"];
 const { createLandRenderer } = modules["land-renderer.js"];
 const { drawFallbackLand } = modules["landscape.js"];
 const { createGeography } = modules["geography.js"];
@@ -3661,6 +3737,12 @@ const { fieldStatus } = modules["lightning.js"];
 function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
   const terrain = createLandRenderer(game, camera);
+  const fairClouds = Array.from({ length: 7 }, (_, i) => makeFairCloud(3713 + i * 3289));
+  const fairLayout = [
+    [0.095, 0.15, 0.31, 0.78], [0.35, 0.07, 0.21, 0.61], [0.66, 0.11, 0.23, 0.75],
+    [0.89, 0.25, 0.32, 0.84], [0.24, 0.34, 0.26, 0.64], [0.49, 0.28, 0.17, 0.45],
+    [0.74, 0.45, 0.26, 0.59], [-0.015, 0.58, 0.42, 0.76], [1.01, 0.67, 0.42, 0.79]
+  ];
   const mistCanvas = document.createElement('canvas');
   const mistContext = mistCanvas.getContext('2d');
   const weatherColor = (clear, dark, alpha) => {
@@ -3760,12 +3842,12 @@ function createScene(game, ctx, camera) {
     const sunX = game.W * 0.76;
     const sunY = Math.max(game.H * 0.07, game.viewHorizon - game.H * 0.085);
     const sky = ctx.createLinearGradient(0, 0, 0, game.H);
-    sky.addColorStop(0, weatherColor([32,112,219], [21,13,35]));
-    sky.addColorStop(0.2, weatherColor([48,131,230], [43,28,63]));
-    sky.addColorStop(0.42, weatherColor([68,153,238], [66,43,96]));
-    sky.addColorStop(0.62, weatherColor([91,170,245], [83,57,113]));
-    sky.addColorStop(0.8, weatherColor([118,187,248], [94,64,119]));
-    sky.addColorStop(1, weatherColor([151,207,251], [106,78,147]));
+    sky.addColorStop(0, weatherColor([30,93,167], [21,13,35]));
+    sky.addColorStop(0.2, weatherColor([56,120,187], [43,28,63]));
+    sky.addColorStop(0.42, weatherColor([79,147,204], [66,43,96]));
+    sky.addColorStop(0.62, weatherColor([110,172,216], [83,57,113]));
+    sky.addColorStop(0.8, weatherColor([142,191,226], [94,64,119]));
+    sky.addColorStop(1, weatherColor([181,216,237], [106,78,147]));
     ctx.fillStyle = sky;
     ctx.fillRect(-80, -80, game.W + 160, game.H + 160);
 
@@ -3790,8 +3872,8 @@ function createScene(game, ctx, camera) {
     ctx.restore();
 
     // 背景贴纸云：一部分在天空，一部分在航道两侧。
-    for (const [i, sc] of game.skyClouds.entries()) {
-      const alpha = sc.a * (i % 3 === 0 ? 1 : storm);
+    for (const sc of game.skyClouds) {
+      const alpha = sc.a * storm;
       if (alpha < 0.01) continue;
       const wrapped = ((sc.x + game.worldTime * sc.speed + game.viewOffsetX / Math.max(game.W, 1) * 0.2) % 1.3 + 1.3) % 1.3;
       const x = (wrapped - 0.15) * game.W + Math.sin(game.worldTime * 0.08 + sc.ph) * 12;
@@ -3799,6 +3881,8 @@ function createScene(game, ctx, camera) {
       const size = sc.s * Math.min(game.W, game.H) * 0.095;
       drawDecorativeCloud(x, y, size, alpha, sc.ph, sc.shade);
     }
+
+    drawDistantRanges();
 
     const climb = game.state === STATE.TAKEOFF ? game.intro.climb : game.state === STATE.READY ? 0 : 1;
     const descent = game.crash ? clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1) : 0;
@@ -3816,7 +3900,13 @@ function createScene(game, ctx, camera) {
       ctx.restore();
     }
     const mountainOpacity = (1 - groundOpacity) * (1 - storm);
-    if (mountainOpacity > 0.01) drawSunnyMountains(mountainOpacity);
+    if (mountainOpacity > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = mountainOpacity;
+      terrain?.render(ctx, true);
+      drawFairClouds(mountainOpacity);
+      ctx.restore();
+    }
 
     const cover = clamp(climb * 1.42, 0, 1) * Math.max(storm, descent);
     if (cover <= 0.01) return;
@@ -3866,46 +3956,51 @@ function createScene(game, ctx, camera) {
     }
   }
 
-  function drawSunnyMountains(opacity) {
-    const width = Math.max(1, Math.round(game.W * 0.65));
-    const height = Math.max(1, Math.round(game.H * 0.65));
-    if (mistCanvas.width !== width || mistCanvas.height !== height) {
-      mistCanvas.width = width;
-      mistCanvas.height = height;
+  function drawFairClouds(opacity) {
+    const aspect = Math.min(game.W, game.H * 1.7);
+    for (let i = 0; i < fairLayout.length; i++) {
+      const [u, v, scale, alpha] = fairLayout[i];
+      const width = aspect * scale;
+      const height = width * (i % 3 === 0 ? 0.41 : 0.33);
+      const drift = Math.sin(game.worldTime * (0.036 + i * 0.004) + i * 1.8) * aspect * 0.049;
+      const x = u * game.W + drift - width / 2;
+      const y = v * game.H - height / 2;
+      ctx.globalAlpha = alpha * opacity;
+      ctx.drawImage(fairClouds[i % fairClouds.length], x, y, width, height);
     }
+  }
 
-    const layer = mistContext;
-    layer.setTransform(width / game.W, 0, 0, height / game.H, 0, 0);
-    layer.clearRect(0, 0, game.W, game.H);
-    if (!terrain?.render(layer)) drawFallbackLand(layer, game, project);
-    layer.save();
-    layer.globalCompositeOperation = 'destination-in';
-
-    // Reveal the ranges at the edges and leave the flight corridor open.
-    const sides = layer.createLinearGradient(0, 0, game.W, 0);
-    sides.addColorStop(0, '#fff');
-    sides.addColorStop(0.16, 'rgba(255,255,255,.92)');
-    sides.addColorStop(0.38, 'rgba(255,255,255,0)');
-    sides.addColorStop(0.62, 'rgba(255,255,255,0)');
-    sides.addColorStop(0.84, 'rgba(255,255,255,.92)');
-    sides.addColorStop(1, '#fff');
-    layer.fillStyle = sides;
-    layer.fillRect(0, 0, game.W, game.H);
-
-    const foot = layer.createLinearGradient(0, game.viewHorizon - game.H * 0.11,
-      0, game.viewHorizon + game.H * 0.42);
-    foot.addColorStop(0, '#fff');
-    foot.addColorStop(0.32, 'rgba(255,255,255,.94)');
-    foot.addColorStop(0.65, 'rgba(255,255,255,.3)');
-    foot.addColorStop(1, 'rgba(255,255,255,0)');
-    layer.fillStyle = foot;
-    layer.fillRect(0, 0, game.W, game.H);
-    layer.restore();
-
-    ctx.save();
-    ctx.globalAlpha = opacity;
-    ctx.drawImage(mistCanvas, 0, 0, game.W, game.H);
-    ctx.restore();
+  function drawDistantRanges() {
+    const base = game.viewHorizon + game.H * 0.098;
+    const step = Math.max(11, game.W / 96);
+    const offset = game.distance * 0.00038;
+    for (let layer = 0; layer < 2; layer++) {
+      const fill = ctx.createLinearGradient(0, base - game.H * 0.24, 0, base);
+      fill.addColorStop(0, weatherColor([111, 150, 181], [101, 78, 131], 0.91));
+      fill.addColorStop(0.54, weatherColor([157, 187, 207], [103, 82, 131], 0.7 - layer * 0.13));
+      fill.addColorStop(1, weatherColor([175, 207, 229], [103, 82, 131], 0));
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(-step * 2, base);
+      const ridgePoints = [];
+      for (let x = -step * 2; x <= game.W + step * 2; x += step) {
+        const u = x / game.W;
+        const position = u * 7.4 + offset + layer * 0.66;
+        const ridge = 0.58 + game.geography.noise(position, layer, 213) * 0.29
+          + game.geography.noise(position * 3.2, layer + 4, 217) * 0.22;
+        const flank = clamp((Math.abs(u - 0.5) - 0.105 - layer * 0.065) / 0.36, 0, 1);
+        const profile = flank * flank * (3 - 2 * flank);
+        ridgePoints.push({ x, y: base - game.H * profile * ridge * (0.218 - layer * 0.053) });
+      }
+      ctx.lineTo(ridgePoints[0].x, ridgePoints[0].y);
+      for (let i = 0; i < ridgePoints.length - 1; i++) {
+        const point = ridgePoints[i], next = ridgePoints[i + 1];
+        ctx.quadraticCurveTo(point.x, point.y, (point.x + next.x) / 2, (point.y + next.y) / 2);
+      }
+      ctx.lineTo(game.W + step * 2, base);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   function paintMist(cover, clearing, opening, strength) {
@@ -5813,8 +5908,7 @@ function returnToMenu() {
 }
 
 function beginRun() {
-  sound.pauseMusic(true);
-  sound.playMusic();
+  sound.playMusic(true);
   sound.start();
   game.level = game.mode === 'levels' ? getLevel(game.selectedLevel) : null;
   game.diff = game.level ?? DIFFICULTIES[game.difficultyKey];
@@ -5899,9 +5993,11 @@ function damageHalf(reason, sourceCell) {
   game.flashColor = sourceCell === 'lightning' ? '139,112,255' : '255,115,102';
   game.player.hitKick = 1;
   spawnDamageBurst(sourceCell === 'lightning' ? '#c9b3ff' : '#ffb28e');
-  sound.hit();
+  const cloud = sourceCell?.type === 'low' || sourceCell?.type === 'tall';
+  if (cloud) sound.cloudHit();
+  else sound.hit();
   if (game.hp <= 0) {
-    startCrash(reason);
+    startCrash(reason, cloud);
     return true;
   }
   game.repairTimer = sourceCell === 'lightning' ? 6.2 : RECOVERY_TIME;
@@ -5911,7 +6007,7 @@ function damageHalf(reason, sourceCell) {
   return true;
 }
 
-function fatalCollision(reason) {
+function fatalCloudCollision(reason) {
   if (game.state !== STATE.PLAYING) return;
   if (game.hp > 0) {
     game.hp = 0;
@@ -5922,10 +6018,11 @@ function fatalCollision(reason) {
     game.flashColor = '255,132,91';
     updateHud(true);
   }
-  startCrash(reason);
+  sound.cloudHit();
+  startCrash(reason, true);
 }
 
-function startCrash(reason) {
+function startCrash(reason, cloud = false) {
   if (game.state === STATE.CRASHING || game.state === STATE.OVER) return;
   game.state = STATE.CRASHING;
   game.coinFlights.length = 0;
@@ -5950,7 +6047,7 @@ function startCrash(reason) {
   };
   dom.vignette.classList.remove('danger');
   document.body.classList.remove('is-playing');
-  sound.hit();
+  if (!cloud) sound.hit();
   updateHud();
 }
 
@@ -6217,7 +6314,7 @@ function checkRowCollisions(previousX, previousY) {
       const reason = isBird ? '与海鸟相撞' : high ? '撞上高云' : '擦过低云';
       if (game.invuln > 0 || absorbWithShield(cell)) continue;
       if (high && game.diff.fatalTallCloud) {
-        fatalCollision(reason);
+        fatalCloudCollision(reason);
         return;
       }
       if (damageHalf(reason, cell) && isBird) {

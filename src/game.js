@@ -200,8 +200,7 @@ function returnToMenu() {
 }
 
 function beginRun() {
-  sound.pauseMusic(true);
-  sound.playMusic();
+  sound.playMusic(true);
   sound.start();
   game.level = game.mode === 'levels' ? getLevel(game.selectedLevel) : null;
   game.diff = game.level ?? DIFFICULTIES[game.difficultyKey];
@@ -286,9 +285,11 @@ function damageHalf(reason, sourceCell) {
   game.flashColor = sourceCell === 'lightning' ? '139,112,255' : '255,115,102';
   game.player.hitKick = 1;
   spawnDamageBurst(sourceCell === 'lightning' ? '#c9b3ff' : '#ffb28e');
-  sound.hit();
+  const cloud = sourceCell?.type === 'low' || sourceCell?.type === 'tall';
+  if (cloud) sound.cloudHit();
+  else sound.hit();
   if (game.hp <= 0) {
-    startCrash(reason);
+    startCrash(reason, cloud);
     return true;
   }
   game.repairTimer = sourceCell === 'lightning' ? 6.2 : RECOVERY_TIME;
@@ -298,7 +299,7 @@ function damageHalf(reason, sourceCell) {
   return true;
 }
 
-function fatalCollision(reason) {
+function fatalCloudCollision(reason) {
   if (game.state !== STATE.PLAYING) return;
   if (game.hp > 0) {
     game.hp = 0;
@@ -309,10 +310,11 @@ function fatalCollision(reason) {
     game.flashColor = '255,132,91';
     updateHud(true);
   }
-  startCrash(reason);
+  sound.cloudHit();
+  startCrash(reason, true);
 }
 
-function startCrash(reason) {
+function startCrash(reason, cloud = false) {
   if (game.state === STATE.CRASHING || game.state === STATE.OVER) return;
   game.state = STATE.CRASHING;
   game.coinFlights.length = 0;
@@ -337,7 +339,7 @@ function startCrash(reason) {
   };
   dom.vignette.classList.remove('danger');
   document.body.classList.remove('is-playing');
-  sound.hit();
+  if (!cloud) sound.hit();
   updateHud();
 }
 
@@ -604,7 +606,7 @@ function checkRowCollisions(previousX, previousY) {
       const reason = isBird ? '与海鸟相撞' : high ? '撞上高云' : '擦过低云';
       if (game.invuln > 0 || absorbWithShield(cell)) continue;
       if (high && game.diff.fatalTallCloud) {
-        fatalCollision(reason);
+        fatalCloudCollision(reason);
         return;
       }
       if (damageHalf(reason, cell) && isBird) {

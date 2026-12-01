@@ -6,6 +6,7 @@ export function createAudio(dom) {
   music.volume = MUSIC_LEVEL;
   let musicGain = null;
   let duckUntil = 0;
+  let musicInterrupted = false;
 
   const sound = {
     ac: null,
@@ -62,7 +63,12 @@ export function createAudio(dom) {
       updateMuteButton();
     },
 
-    playMusic() {
+    playMusic(newFlight = false) {
+      if (newFlight) {
+        this.pauseMusic(true);
+        musicInterrupted = false;
+      }
+      if (musicInterrupted) return;
       this.init();
       music.muted = this.muted;
       music.play().catch(() => {});
@@ -132,6 +138,15 @@ export function createAudio(dom) {
     lane() {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
+    cloudHit() {
+      musicInterrupted = true;
+      this.pauseMusic();
+      this.tone(330, 0.48, 'triangle', 0.115, -273);
+      this.tone(495, 0.38, 'sine', 0.065, -410, 0.012);
+      this.tone(165, 0.52, 'sine', 0.056, -127, 0.024);
+      this.noise(0.30, 0.042, 640, 'lowpass', 0.025);
+    },
+
     hit() {
       this.noise(0.24, 0.12, 660, 'bandpass');
       this.tone(145, 0.25, 'sawtooth', 0.065, -75);
