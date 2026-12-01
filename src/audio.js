@@ -129,12 +129,11 @@ export function createAudio(dom) {
       musicInterrupted = true;
       this.pauseMusic();
 
-      const impact = 0.61;
-      this.noise(0.043, 0.11, 2700, 'bandpass');
-      this.tone(385, 0.55, 'triangle', 0.09, 1260, 0.045, 0.39);
-      this.tone(770, 0.55, 'sine', 0.027, 2520, 0.045, 0.36);
-      this.noise(0.20, 0.18, 1900, 'lowpass', impact);
-      this.tone(142, 0.23, 'triangle', 0.12, -94, impact);
+      const impact = 0.76;
+      this.noise(0.027, 0.08, 3200, 'highpass');
+      this.tone(1540, 0.65, 'sine', 0.142, 1490, 0.037, 0.59);
+      this.noise(0.14, 0.19, 2500, 'lowpass', impact);
+      this.tone(133, 0.12, 'triangle', 0.095, -53, impact);
     },
 
     hit() {
