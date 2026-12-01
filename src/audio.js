@@ -1,9 +1,12 @@
 const MUSIC_LEVEL = 0.11;
+const CLOUD_FADE_MS = 420;
 
 export function createAudio(dom) {
   const music = document.getElementById('flightMusic');
-  music.volume = MUSIC_LEVEL;
+  let musicVolume = MUSIC_LEVEL;
+  music.volume = musicVolume;
   let musicInterrupted = false;
+  let fadeFrame = 0;
 
   const sound = {
     ac: null,
@@ -31,7 +34,8 @@ export function createAudio(dom) {
           gain.gain.value = MUSIC_LEVEL;
           this.ac.createMediaElementSource(music).connect(gain);
           gain.connect(this.master);
-          music.volume = 1;
+          musicVolume = 1;
+          music.volume = musicVolume;
         } catch (_) {
           // Browsers without a media-element source can still play at low volume.
         }
@@ -71,7 +75,10 @@ export function createAudio(dom) {
     },
 
     pauseMusic(reset = false) {
+      cancelAnimationFrame(fadeFrame);
+      fadeFrame = 0;
       music.pause();
+      music.volume = musicVolume;
       if (reset && music.currentTime > 0) music.currentTime = 0;
     },
 
@@ -126,8 +133,21 @@ export function createAudio(dom) {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
     cloudHit() {
+      if (!musicInterrupted && !music.paused) {
+        const start = performance.now();
+        const initialVolume = music.volume;
+        const fade = now => {
+          const remaining = 1 - Math.min(1, Math.max(0, now - start) / CLOUD_FADE_MS);
+          if (remaining <= 0) {
+            this.pauseMusic();
+            return;
+          }
+          music.volume = initialVolume * remaining ** 2;
+          fadeFrame = requestAnimationFrame(fade);
+        };
+        fadeFrame = requestAnimationFrame(fade);
+      }
       musicInterrupted = true;
-      this.pauseMusic();
 
       const impact = 0.76;
       this.noise(0.027, 0.08, 3200, 'highpass');
