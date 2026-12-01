@@ -1,12 +1,23 @@
+import { CRASH_DIVE_TIME } from './config.js';
+
 const MUSIC_LEVEL = 0.11;
-const CLOUD_FADE_MS = 420;
+const CRASH_MUSIC_FADE_MS = 220;
+// Cue points in the supplied recording, measured after decoding.
+const FALL_START = 0.028;
+const FALL_END = 1.44;
+const IMPACT_START = 1.768;
+const IMPACT_SOUND_TIME = 0.74;
 
 export function createAudio(dom) {
   const music = document.getElementById('flightMusic');
+  const crashData = fetch(document.getElementById('crashEffect').src)
+    .then(response => response.ok ? response.arrayBuffer() : null)
+    .catch(() => null);
   let musicVolume = MUSIC_LEVEL;
   music.volume = musicVolume;
-  let musicInterrupted = false;
   let fadeFrame = 0;
+  let crashBuffer = null;
+  let crashSource = null;
 
   const sound = {
     ac: null,
@@ -29,6 +40,10 @@ export function createAudio(dom) {
         this.master.connect(this.ac.destination);
         this.ready = true;
         this.makeNoise();
+        crashData
+          .then(data => data && this.ac.decodeAudioData(data))
+          .then(buffer => { crashBuffer = buffer; })
+          .catch(() => {});
         try {
           const gain = this.ac.createGain();
           gain.gain.value = MUSIC_LEVEL;
@@ -66,9 +81,8 @@ export function createAudio(dom) {
     playMusic(newFlight = false) {
       if (newFlight) {
         this.pauseMusic(true);
-        musicInterrupted = false;
+        this.stopCrashEffect();
       }
-      if (musicInterrupted) return;
       this.init();
       music.muted = this.muted;
       music.play().catch(() => {});
@@ -132,12 +146,12 @@ export function createAudio(dom) {
     lane() {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
-    cloudHit() {
-      if (!musicInterrupted && !music.paused) {
+    crashFall() {
+      if (!music.paused) {
         const start = performance.now();
         const initialVolume = music.volume;
         const fade = now => {
-          const remaining = 1 - Math.min(1, Math.max(0, now - start) / CLOUD_FADE_MS);
+          const remaining = 1 - Math.min(1, Math.max(0, now - start) / CRASH_MUSIC_FADE_MS);
           if (remaining <= 0) {
             this.pauseMusic();
             return;
@@ -147,13 +161,17 @@ export function createAudio(dom) {
         };
         fadeFrame = requestAnimationFrame(fade);
       }
-      musicInterrupted = true;
+      playCrashPart(FALL_START, FALL_END, CRASH_DIVE_TIME);
+    },
 
-      const impact = 0.76;
-      this.noise(0.027, 0.08, 3200, 'highpass');
-      this.tone(1540, 0.65, 'sine', 0.142, 1490, 0.037, 0.59);
-      this.noise(0.14, 0.19, 2500, 'lowpass', impact);
-      this.tone(133, 0.12, 'triangle', 0.095, -53, impact);
+    crashImpact() {
+      if (crashBuffer) playCrashPart(IMPACT_START, crashBuffer.duration, IMPACT_SOUND_TIME);
+    },
+
+    stopCrashEffect() {
+      if (!crashSource) return;
+      crashSource.stop();
+      crashSource = null;
     },
 
     hit() {
@@ -167,12 +185,6 @@ export function createAudio(dom) {
       this.noise(0.62, 0.2, 640, 'lowpass');
       this.tone(90, 0.55, 'sawtooth', 0.09, -50);
       this.tone(1450, 0.11, 'square', 0.035, -700);
-    },
-    explode() {
-      this.noise(1.25, 0.26, 1100, 'lowpass');
-      this.tone(100, 0.9, 'sawtooth', 0.11, -60);
-      this.tone(58, 1.2, 'sine', 0.08, -28);
-      this.noise(0.32, 0.09, 2400, 'highpass', 0.03);
     },
     lightningWarning(progress) {
       this.tone(750 + 390 * progress, 0.078, 'square', 0.025 + 0.026 * progress, 38);
@@ -221,7 +233,29 @@ export function createAudio(dom) {
     }
   };
 
-  window.addEventListener('pagehide', () => sound.pauseMusic());
+  function playCrashPart(start, end, duration) {
+    sound.stopCrashEffect();
+    if (!crashBuffer || sound.muted) return;
+    const now = sound.ac.currentTime;
+    const source = sound.ac.createBufferSource();
+    source.buffer = crashBuffer;
+    source.playbackRate.value = (end - start) / duration;
+    const gain = sound.ac.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.85, now + 0.006);
+    gain.gain.setValueAtTime(0.85, now + duration - 0.025);
+    gain.gain.linearRampToValueAtTime(0, now + duration);
+    source.connect(gain);
+    gain.connect(sound.master);
+    source.onended = () => { if (crashSource === source) crashSource = null; };
+    crashSource = source;
+    source.start(now, start, end - start);
+  }
+
+  window.addEventListener('pagehide', () => {
+    sound.pauseMusic();
+    sound.stopCrashEffect();
+  });
 
   function updateMuteButton() {
     const muted = sound.muted;
