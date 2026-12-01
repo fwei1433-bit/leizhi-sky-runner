@@ -3771,22 +3771,21 @@ function createScene(game, ctx, camera) {
   }
 
   function drawSky(spotlight) {
-    const storm = game.weather?.blend ?? 0;
     const sunX = game.W * 0.76;
     const sunY = Math.max(game.H * 0.07, game.viewHorizon - game.H * 0.085);
     const sky = ctx.createLinearGradient(0, 0, 0, game.H);
-    sky.addColorStop(0, weatherColor([32,112,219], [21,13,35]));
-    sky.addColorStop(0.2, weatherColor([48,131,230], [43,28,63]));
-    sky.addColorStop(0.42, weatherColor([68,153,238], [66,43,96]));
-    sky.addColorStop(0.62, weatherColor([91,170,245], [83,57,113]));
-    sky.addColorStop(0.8, weatherColor([118,187,248], [94,64,119]));
-    sky.addColorStop(1, weatherColor([151,207,251], [106,78,147]));
+    sky.addColorStop(0, weatherColor([30,112,230], [21,13,35]));
+    sky.addColorStop(0.2, weatherColor([51,143,244], [43,28,63]));
+    sky.addColorStop(0.42, weatherColor([107,196,255], [66,43,96]));
+    sky.addColorStop(0.62, weatherColor([183,234,255], [83,57,113]));
+    sky.addColorStop(0.8, weatherColor([230,249,255], [94,64,119]));
+    sky.addColorStop(1, weatherColor([180,232,255], [106,78,147]));
     ctx.fillStyle = sky;
     ctx.fillRect(-80, -80, game.W + 160, game.H + 160);
 
     // 太阳光晕
     ctx.save();
-    ctx.globalAlpha = 1 - storm;
+    ctx.globalAlpha = 1 - (game.weather?.blend ?? 0);
     const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, game.H * 0.46);
     glow.addColorStop(0, 'rgba(255,253,214,.45)');
     glow.addColorStop(0.14, 'rgba(255,239,158,.2)');
@@ -3805,34 +3804,26 @@ function createScene(game, ctx, camera) {
     ctx.restore();
 
     // 背景贴纸云：一部分在天空，一部分在航道两侧。
-    for (const [i, sc] of game.skyClouds.entries()) {
-      const alpha = sc.a * (i % 3 === 0 ? 1 : storm);
-      if (alpha < 0.01) continue;
+    for (const sc of game.skyClouds) {
       const wrapped = ((sc.x + game.worldTime * sc.speed + game.viewOffsetX / Math.max(game.W, 1) * 0.2) % 1.3 + 1.3) % 1.3;
       const x = (wrapped - 0.15) * game.W + Math.sin(game.worldTime * 0.08 + sc.ph) * 12;
       const y = sc.y * game.H + Math.sin(game.worldTime * 0.12 + sc.ph) * 3;
       const size = sc.s * Math.min(game.W, game.H) * 0.095;
-      drawDecorativeCloud(x, y, size, alpha, sc.ph, sc.shade);
+      drawDecorativeCloud(x, y, size, sc.a, sc.ph, sc.shade);
     }
 
+    const ground = ctx.createLinearGradient(0, game.viewHorizon, 0, game.H + 60);
+    ground.addColorStop(0, weatherColor([173, 186, 189], [71, 51, 91], 0));
+    ground.addColorStop(0.18, weatherColor([165, 182, 183], [70, 49, 89], 0.84));
+    ground.addColorStop(1, weatherColor([110, 120, 89], [39, 28, 52]));
+    ctx.fillStyle = ground;
+    ctx.fillRect(-60, game.viewHorizon, game.W + 120, game.H + 120);
+    if (!terrain?.render(ctx)) drawFallbackLand(ctx, game, project);
     const climb = game.state === STATE.TAKEOFF ? game.intro.climb : game.state === STATE.READY ? 0 : 1;
-    const descent = game.crash ? clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1) : 0;
-    const groundOpacity = Math.max(1 - clamp((climb - 0.23) / 0.77, 0, 1), storm, descent);
-    if (groundOpacity > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = groundOpacity;
-      const ground = ctx.createLinearGradient(0, game.viewHorizon, 0, game.H + 60);
-      ground.addColorStop(0, weatherColor([173, 186, 189], [71, 51, 91], 0));
-      ground.addColorStop(0.18, weatherColor([165, 182, 183], [70, 49, 89], 0.84));
-      ground.addColorStop(1, weatherColor([110, 120, 89], [39, 28, 52]));
-      ctx.fillStyle = ground;
-      ctx.fillRect(-60, game.viewHorizon, game.W + 120, game.H + 120);
-      if (!terrain?.render(ctx)) drawFallbackLand(ctx, game, project);
-      ctx.restore();
-    }
-    const cover = clamp(climb * 1.42, 0, 1) * Math.max(storm, descent);
+    const cover = clamp(climb * 1.42, 0, 1);
     if (cover <= 0.01) return;
 
+    const descent = game.crash ? clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1) : 0;
     const clearing = spotlight ? spotlight.target : game.crash ? crashView(true) : null;
     const opening = spotlight ? spotlight.halfWidth * 3.6 : game.H * (0.1 + descent * 0.3);
     paintMist(cover, clearing, opening, spotlight ? 0.79 : descent * 0.86);
