@@ -1,11 +1,10 @@
 const MUSIC_LEVEL = 0.11;
-const DUCKED_MUSIC_LEVEL = 0.024;
+const WIND_DOWN_MS = 740;
 
 export function createAudio(dom) {
   const music = document.getElementById('flightMusic');
   music.volume = MUSIC_LEVEL;
-  let musicGain = null;
-  let duckUntil = 0;
+  let windDownFrame = 0;
   let musicInterrupted = false;
 
   const sound = {
@@ -34,7 +33,6 @@ export function createAudio(dom) {
           gain.gain.value = MUSIC_LEVEL;
           this.ac.createMediaElementSource(music).connect(gain);
           gain.connect(this.master);
-          musicGain = gain.gain;
           music.volume = 1;
         } catch (_) {
           // Browsers without a media-element source can still play at low volume.
@@ -75,17 +73,12 @@ export function createAudio(dom) {
     },
 
     pauseMusic(reset = false) {
+      cancelAnimationFrame(windDownFrame);
+      windDownFrame = 0;
       music.pause();
+      music.playbackRate = 1;
+      music.preservesPitch = true;
       if (reset && music.currentTime > 0) music.currentTime = 0;
-    },
-
-    duckMusic(until) {
-      if (!musicGain || music.paused) return;
-      const now = this.ac.currentTime;
-      duckUntil = Math.max(duckUntil, until);
-      musicGain.cancelScheduledValues(now);
-      musicGain.setTargetAtTime(DUCKED_MUSIC_LEVEL, now, 0.009);
-      musicGain.setTargetAtTime(MUSIC_LEVEL, duckUntil, 0.12);
     },
 
     tone(freq, dur, type = 'sine', vol = 0.06, slide = 0, delay = 0) {
@@ -102,7 +95,6 @@ export function createAudio(dom) {
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         osc.connect(gain);
         gain.connect(this.master);
-        this.duckMusic(t0 + dur);
         osc.start(t0);
         osc.stop(t0 + dur + 0.03);
       } catch (_) {}
@@ -125,7 +117,6 @@ export function createAudio(dom) {
         src.connect(filter);
         filter.connect(gain);
         gain.connect(this.master);
-        this.duckMusic(t0 + dur);
         src.start(t0);
         src.stop(t0 + dur + 0.04);
       } catch (_) {}
@@ -139,12 +130,21 @@ export function createAudio(dom) {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
     cloudHit() {
+      if (musicInterrupted) return;
       musicInterrupted = true;
-      this.pauseMusic();
-      this.tone(330, 0.48, 'triangle', 0.115, -273);
-      this.tone(495, 0.38, 'sine', 0.065, -410, 0.012);
-      this.tone(165, 0.52, 'sine', 0.056, -127, 0.024);
-      this.noise(0.30, 0.042, 640, 'lowpass', 0.025);
+      if (music.paused) return;
+      music.preservesPitch = false;
+      const started = performance.now();
+      const slow = now => {
+        const progress = Math.min(1, (now - started) / WIND_DOWN_MS);
+        if (progress === 1) {
+          this.pauseMusic();
+          return;
+        }
+        music.playbackRate = Math.max(0.36, 1 - 0.75 * progress ** 0.68);
+        windDownFrame = requestAnimationFrame(slow);
+      };
+      windDownFrame = requestAnimationFrame(slow);
     },
 
     hit() {
@@ -211,6 +211,8 @@ export function createAudio(dom) {
       this.tone(300, 0.6, 'triangle', 0.035, 260, 0.15);
     }
   };
+
+  window.addEventListener('pagehide', () => sound.pauseMusic());
 
   function updateMuteButton() {
     const muted = sound.muted;

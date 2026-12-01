@@ -222,10 +222,10 @@ export function createScene(game, ctx, camera) {
     const top = game.viewHorizon - game.H * 0.057;
     const fade = destination.createLinearGradient(0, top, 0, top + game.H * 0.79);
     fade.addColorStop(0, weatherColor([233, 250, 255], [130, 103, 167], 0));
-    fade.addColorStop(0.14, weatherColor([221, 244, 255], [112, 85, 148], 0.56 * cover));
-    fade.addColorStop(0.36, weatherColor([214, 242, 255], [87, 62, 121], 0.94 * cover));
-    fade.addColorStop(0.72, weatherColor([191, 231, 253], [67, 46, 98], 0.99 * cover));
-    fade.addColorStop(1, weatherColor([161, 214, 246], [56, 37, 86], cover));
+    fade.addColorStop(0.14, weatherColor([187, 222, 249], [112, 85, 148], 0.56 * cover));
+    fade.addColorStop(0.36, weatherColor([167, 208, 244], [87, 62, 121], 0.94 * cover));
+    fade.addColorStop(0.72, weatherColor([152, 199, 240], [67, 46, 98], 0.99 * cover));
+    fade.addColorStop(1, weatherColor([134, 185, 232], [56, 37, 86], cover));
     destination.fillStyle = fade;
     destination.fillRect(-60, top, game.W + 120, game.H + 100);
 

@@ -1708,13 +1708,12 @@ return { getGameDom };
 
 modules["audio.js"] = (() => {
 const MUSIC_LEVEL = 0.11;
-const DUCKED_MUSIC_LEVEL = 0.024;
+const WIND_DOWN_MS = 740;
 
 function createAudio(dom) {
   const music = document.getElementById('flightMusic');
   music.volume = MUSIC_LEVEL;
-  let musicGain = null;
-  let duckUntil = 0;
+  let windDownFrame = 0;
   let musicInterrupted = false;
 
   const sound = {
@@ -1743,7 +1742,6 @@ function createAudio(dom) {
           gain.gain.value = MUSIC_LEVEL;
           this.ac.createMediaElementSource(music).connect(gain);
           gain.connect(this.master);
-          musicGain = gain.gain;
           music.volume = 1;
         } catch (_) {
           // Browsers without a media-element source can still play at low volume.
@@ -1784,17 +1782,12 @@ function createAudio(dom) {
     },
 
     pauseMusic(reset = false) {
+      cancelAnimationFrame(windDownFrame);
+      windDownFrame = 0;
       music.pause();
+      music.playbackRate = 1;
+      music.preservesPitch = true;
       if (reset && music.currentTime > 0) music.currentTime = 0;
-    },
-
-    duckMusic(until) {
-      if (!musicGain || music.paused) return;
-      const now = this.ac.currentTime;
-      duckUntil = Math.max(duckUntil, until);
-      musicGain.cancelScheduledValues(now);
-      musicGain.setTargetAtTime(DUCKED_MUSIC_LEVEL, now, 0.009);
-      musicGain.setTargetAtTime(MUSIC_LEVEL, duckUntil, 0.12);
     },
 
     tone(freq, dur, type = 'sine', vol = 0.06, slide = 0, delay = 0) {
@@ -1811,7 +1804,6 @@ function createAudio(dom) {
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         osc.connect(gain);
         gain.connect(this.master);
-        this.duckMusic(t0 + dur);
         osc.start(t0);
         osc.stop(t0 + dur + 0.03);
       } catch (_) {}
@@ -1834,7 +1826,6 @@ function createAudio(dom) {
         src.connect(filter);
         filter.connect(gain);
         gain.connect(this.master);
-        this.duckMusic(t0 + dur);
         src.start(t0);
         src.stop(t0 + dur + 0.04);
       } catch (_) {}
@@ -1848,12 +1839,21 @@ function createAudio(dom) {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
     cloudHit() {
+      if (musicInterrupted) return;
       musicInterrupted = true;
-      this.pauseMusic();
-      this.tone(330, 0.48, 'triangle', 0.115, -273);
-      this.tone(495, 0.38, 'sine', 0.065, -410, 0.012);
-      this.tone(165, 0.52, 'sine', 0.056, -127, 0.024);
-      this.noise(0.30, 0.042, 640, 'lowpass', 0.025);
+      if (music.paused) return;
+      music.preservesPitch = false;
+      const started = performance.now();
+      const slow = now => {
+        const progress = Math.min(1, (now - started) / WIND_DOWN_MS);
+        if (progress === 1) {
+          this.pauseMusic();
+          return;
+        }
+        music.playbackRate = Math.max(0.36, 1 - 0.75 * progress ** 0.68);
+        windDownFrame = requestAnimationFrame(slow);
+      };
+      windDownFrame = requestAnimationFrame(slow);
     },
 
     hit() {
@@ -1920,6 +1920,8 @@ function createAudio(dom) {
       this.tone(300, 0.6, 'triangle', 0.035, 260, 0.15);
     }
   };
+
+  window.addEventListener('pagehide', () => sound.pauseMusic());
 
   function updateMuteButton() {
     const muted = sound.muted;
@@ -3887,10 +3889,10 @@ function createScene(game, ctx, camera) {
     const top = game.viewHorizon - game.H * 0.057;
     const fade = destination.createLinearGradient(0, top, 0, top + game.H * 0.79);
     fade.addColorStop(0, weatherColor([233, 250, 255], [130, 103, 167], 0));
-    fade.addColorStop(0.14, weatherColor([221, 244, 255], [112, 85, 148], 0.56 * cover));
-    fade.addColorStop(0.36, weatherColor([214, 242, 255], [87, 62, 121], 0.94 * cover));
-    fade.addColorStop(0.72, weatherColor([191, 231, 253], [67, 46, 98], 0.99 * cover));
-    fade.addColorStop(1, weatherColor([161, 214, 246], [56, 37, 86], cover));
+    fade.addColorStop(0.14, weatherColor([187, 222, 249], [112, 85, 148], 0.56 * cover));
+    fade.addColorStop(0.36, weatherColor([167, 208, 244], [87, 62, 121], 0.94 * cover));
+    fade.addColorStop(0.72, weatherColor([152, 199, 240], [67, 46, 98], 0.99 * cover));
+    fade.addColorStop(1, weatherColor([134, 185, 232], [56, 37, 86], cover));
     destination.fillStyle = fade;
     destination.fillRect(-60, top, game.W + 120, game.H + 100);
 
