@@ -1,4 +1,3 @@
-import { makeFairCloud } from './fair-clouds.js';
 import { createLandRenderer } from './land-renderer.js';
 import { drawFallbackLand } from './landscape.js';
 import { createGeography } from './geography.js';
@@ -12,12 +11,6 @@ import { fieldStatus } from './lightning.js';
 export function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
   const terrain = createLandRenderer(game, camera);
-  const fairClouds = Array.from({ length: 7 }, (_, i) => makeFairCloud(3713 + i * 3289));
-  const fairLayout = [
-    [0.095, 0.15, 0.31, 0.78], [0.35, 0.07, 0.21, 0.61], [0.66, 0.11, 0.23, 0.75],
-    [0.89, 0.25, 0.32, 0.84], [0.24, 0.34, 0.26, 0.64], [0.49, 0.28, 0.17, 0.45],
-    [0.74, 0.45, 0.26, 0.59], [-0.015, 0.58, 0.42, 0.76], [1.01, 0.67, 0.42, 0.79]
-  ];
   const mistCanvas = document.createElement('canvas');
   const mistContext = mistCanvas.getContext('2d');
   const weatherColor = (clear, dark, alpha) => {
@@ -117,12 +110,12 @@ export function createScene(game, ctx, camera) {
     const sunX = game.W * 0.76;
     const sunY = Math.max(game.H * 0.07, game.viewHorizon - game.H * 0.085);
     const sky = ctx.createLinearGradient(0, 0, 0, game.H);
-    sky.addColorStop(0, weatherColor([30,93,167], [21,13,35]));
-    sky.addColorStop(0.2, weatherColor([56,120,187], [43,28,63]));
-    sky.addColorStop(0.42, weatherColor([79,147,204], [66,43,96]));
-    sky.addColorStop(0.62, weatherColor([110,172,216], [83,57,113]));
-    sky.addColorStop(0.8, weatherColor([142,191,226], [94,64,119]));
-    sky.addColorStop(1, weatherColor([181,216,237], [106,78,147]));
+    sky.addColorStop(0, weatherColor([32,112,219], [21,13,35]));
+    sky.addColorStop(0.2, weatherColor([48,131,230], [43,28,63]));
+    sky.addColorStop(0.42, weatherColor([68,153,238], [66,43,96]));
+    sky.addColorStop(0.62, weatherColor([91,170,245], [83,57,113]));
+    sky.addColorStop(0.8, weatherColor([118,187,248], [94,64,119]));
+    sky.addColorStop(1, weatherColor([151,207,251], [106,78,147]));
     ctx.fillStyle = sky;
     ctx.fillRect(-80, -80, game.W + 160, game.H + 160);
 
@@ -147,8 +140,8 @@ export function createScene(game, ctx, camera) {
     ctx.restore();
 
     // 背景贴纸云：一部分在天空，一部分在航道两侧。
-    for (const sc of game.skyClouds) {
-      const alpha = sc.a * storm;
+    for (const [i, sc] of game.skyClouds.entries()) {
+      const alpha = sc.a * (i % 3 === 0 ? 1 : storm);
       if (alpha < 0.01) continue;
       const wrapped = ((sc.x + game.worldTime * sc.speed + game.viewOffsetX / Math.max(game.W, 1) * 0.2) % 1.3 + 1.3) % 1.3;
       const x = (wrapped - 0.15) * game.W + Math.sin(game.worldTime * 0.08 + sc.ph) * 12;
@@ -156,8 +149,6 @@ export function createScene(game, ctx, camera) {
       const size = sc.s * Math.min(game.W, game.H) * 0.095;
       drawDecorativeCloud(x, y, size, alpha, sc.ph, sc.shade);
     }
-
-    drawDistantRanges();
 
     const climb = game.state === STATE.TAKEOFF ? game.intro.climb : game.state === STATE.READY ? 0 : 1;
     const descent = game.crash ? clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1) : 0;
@@ -174,15 +165,6 @@ export function createScene(game, ctx, camera) {
       if (!terrain?.render(ctx)) drawFallbackLand(ctx, game, project);
       ctx.restore();
     }
-    const mountainOpacity = (1 - groundOpacity) * (1 - storm);
-    if (mountainOpacity > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = mountainOpacity;
-      terrain?.render(ctx, true);
-      drawFairClouds(mountainOpacity);
-      ctx.restore();
-    }
-
     const cover = clamp(climb * 1.42, 0, 1) * Math.max(storm, descent);
     if (cover <= 0.01) return;
 
@@ -228,53 +210,6 @@ export function createScene(game, ctx, camera) {
       ctx.fillStyle = wisp;
       ctx.fillRect(-size, -size, size * 2, size * 2);
       ctx.restore();
-    }
-  }
-
-  function drawFairClouds(opacity) {
-    const aspect = Math.min(game.W, game.H * 1.7);
-    for (let i = 0; i < fairLayout.length; i++) {
-      const [u, v, scale, alpha] = fairLayout[i];
-      const width = aspect * scale;
-      const height = width * (i % 3 === 0 ? 0.41 : 0.33);
-      const drift = Math.sin(game.worldTime * (0.036 + i * 0.004) + i * 1.8) * aspect * 0.049;
-      const x = u * game.W + drift - width / 2;
-      const y = v * game.H - height / 2;
-      ctx.globalAlpha = alpha * opacity;
-      ctx.drawImage(fairClouds[i % fairClouds.length], x, y, width, height);
-    }
-  }
-
-  function drawDistantRanges() {
-    const base = game.viewHorizon + game.H * 0.098;
-    const step = Math.max(11, game.W / 96);
-    const offset = game.distance * 0.00038;
-    for (let layer = 0; layer < 2; layer++) {
-      const fill = ctx.createLinearGradient(0, base - game.H * 0.24, 0, base);
-      fill.addColorStop(0, weatherColor([111, 150, 181], [101, 78, 131], 0.91));
-      fill.addColorStop(0.54, weatherColor([157, 187, 207], [103, 82, 131], 0.7 - layer * 0.13));
-      fill.addColorStop(1, weatherColor([175, 207, 229], [103, 82, 131], 0));
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.moveTo(-step * 2, base);
-      const ridgePoints = [];
-      for (let x = -step * 2; x <= game.W + step * 2; x += step) {
-        const u = x / game.W;
-        const position = u * 7.4 + offset + layer * 0.66;
-        const ridge = 0.58 + game.geography.noise(position, layer, 213) * 0.29
-          + game.geography.noise(position * 3.2, layer + 4, 217) * 0.22;
-        const flank = clamp((Math.abs(u - 0.5) - 0.105 - layer * 0.065) / 0.36, 0, 1);
-        const profile = flank * flank * (3 - 2 * flank);
-        ridgePoints.push({ x, y: base - game.H * profile * ridge * (0.218 - layer * 0.053) });
-      }
-      ctx.lineTo(ridgePoints[0].x, ridgePoints[0].y);
-      for (let i = 0; i < ridgePoints.length - 1; i++) {
-        const point = ridgePoints[i], next = ridgePoints[i + 1];
-        ctx.quadraticCurveTo(point.x, point.y, (point.x + next.x) / 2, (point.y + next.y) / 2);
-      }
-      ctx.lineTo(game.W + step * 2, base);
-      ctx.closePath();
-      ctx.fill();
     }
   }
 
