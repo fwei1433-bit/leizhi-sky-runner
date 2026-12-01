@@ -1,0 +1,173 @@
+export function createAudio(dom) {
+  const sound = {
+    ac: null,
+    master: null,
+    muted: false,
+    noiseBuf: null,
+    ready: false,
+
+    init() {
+      if (this.ready) {
+        if (this.ac && this.ac.state === 'suspended') this.ac.resume().catch(() => {});
+        return;
+      }
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ac = new AC();
+        this.master = this.ac.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.5;
+        this.master.connect(this.ac.destination);
+        this.ready = true;
+        this.makeNoise();
+      } catch (_) {
+        this.ready = false;
+      }
+    },
+
+    makeNoise() {
+      if (!this.ac) return;
+      const len = Math.floor(this.ac.sampleRate * 1.2);
+      const buf = this.ac.createBuffer(1, len, this.ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    },
+
+    setMuted(muted) {
+      this.muted = muted;
+      if (this.master && this.ac) {
+        this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ac.currentTime, 0.03);
+      }
+      try { localStorage.setItem('skyRunnerMuted', muted ? '1' : '0'); } catch (_) {}
+      updateMuteButton();
+    },
+
+    tone(freq, dur, type = 'sine', vol = 0.06, slide = 0, delay = 0) {
+      if (!this.ready || this.muted) return;
+      try {
+        const t0 = this.ac.currentTime + delay;
+        const osc = this.ac.createOscillator();
+        const gain = this.ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(Math.max(20, freq), t0);
+        if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t0 + dur);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.03);
+      } catch (_) {}
+    },
+
+    noise(dur, vol = 0.08, freq = 900, type = 'lowpass', delay = 0) {
+      if (!this.ready || this.muted || !this.noiseBuf) return;
+      try {
+        const t0 = this.ac.currentTime + delay;
+        const src = this.ac.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const filter = this.ac.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.setValueAtTime(freq, t0);
+        filter.frequency.exponentialRampToValueAtTime(Math.max(60, freq * 0.3), t0 + dur);
+        const gain = this.ac.createGain();
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.master);
+        src.start(t0);
+        src.stop(t0 + dur + 0.04);
+      } catch (_) {}
+    },
+
+    jump() {
+      this.tone(330, 0.14, 'sine', 0.055, 250);
+      this.tone(580, 0.09, 'triangle', 0.025, 180, 0.035);
+    },
+    lane() {
+      this.tone(300, 0.055, 'sine', 0.017, 90);
+    },
+    hit() {
+      this.noise(0.24, 0.12, 660, 'bandpass');
+      this.tone(145, 0.25, 'sawtooth', 0.065, -75);
+    },
+    defense() {
+      this.tone(380, 0.18, 'sine', 0.075, 380);
+    },
+    thunder() {
+      this.noise(0.62, 0.2, 640, 'lowpass');
+      this.tone(90, 0.55, 'sawtooth', 0.09, -50);
+      this.tone(1450, 0.11, 'square', 0.035, -700);
+    },
+    explode() {
+      this.noise(1.25, 0.26, 1100, 'lowpass');
+      this.tone(100, 0.9, 'sawtooth', 0.11, -60);
+      this.tone(58, 1.2, 'sine', 0.08, -28);
+      this.noise(0.32, 0.09, 2400, 'highpass', 0.03);
+    },
+    lightningWarning(progress) {
+      this.tone(750 + 390 * progress, 0.078, 'square', 0.025 + 0.026 * progress, 38);
+    },
+    heal() {
+      this.tone(520, 0.16, 'sine', 0.04, 140);
+      this.tone(780, 0.22, 'sine', 0.035, 120, 0.11);
+      this.tone(1040, 0.25, 'triangle', 0.025, 70, 0.22);
+    },
+    start() {
+      this.tone(220, 0.22, 'sine', 0.04, 200);
+      this.tone(440, 0.28, 'sine', 0.032, 260, 0.08);
+      this.tone(660, 0.34, 'triangle', 0.025, 180, 0.16);
+    },
+    gameover() {
+      this.tone(300, 0.45, 'triangle', 0.035, -180);
+      this.tone(190, 0.65, 'sine', 0.03, -100, 0.1);
+    },
+    coin() {
+      this.tone(1180, 0.07, 'triangle', 0.025, 180);
+      this.tone(1720, 0.08, 'sine', 0.018, 140, 0.035);
+    },
+    pickup() {
+      this.tone(660, 0.14, 'triangle', 0.04, 220);
+      this.tone(990, 0.2, 'sine', 0.028, 260, 0.07);
+    },
+    shieldBreak() {
+      this.noise(0.3, 0.12, 2400, 'highpass');
+      this.tone(920, 0.28, 'triangle', 0.04, -300);
+      this.tone(460, 0.2, 'sine', 0.035, -150);
+    },
+    boost() {
+      this.noise(0.75, 0.15, 1600, 'bandpass');
+      this.tone(150, 0.7, 'sawtooth', 0.08, 440);
+      this.tone(420, 0.55, 'triangle', 0.04, 380, 0.08);
+    },
+    boostLand() {
+      this.noise(0.7, 0.2, 580, 'lowpass');
+      this.tone(74, 0.55, 'sawtooth', 0.1, -40);
+      this.tone(190, 0.35, 'triangle', 0.035, -80);
+    },
+    takeoff() {
+      this.noise(0.9, 0.11, 900, 'bandpass');
+      this.tone(130, 0.85, 'sawtooth', 0.055, 250);
+      this.tone(300, 0.6, 'triangle', 0.035, 260, 0.15);
+    }
+  };
+
+  function updateMuteButton() {
+    const muted = sound.muted;
+    dom.muteBtn.setAttribute('aria-label', muted ? '打开声音' : '静音');
+    dom.muteBtn.title = muted ? '打开声音 (M)' : '静音 (M)';
+    dom.mutePaths.forEach(p => { p.style.display = muted ? 'none' : ''; });
+    if (dom.muteSlash) dom.muteSlash.style.display = muted ? '' : 'none';
+  }
+
+  function toggleMute() {
+    sound.init();
+    sound.setMuted(!sound.muted);
+  }
+
+  return { sound, updateMuteButton, toggleMute };
+}

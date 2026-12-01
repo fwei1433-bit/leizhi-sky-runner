@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#070b1b">
+<title>类直 · 云海疾行</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<canvas id="game" aria-label="云海疾行游戏画面"></canvas>
+<div id="vignette"></div>
+
+<div class="hud hidden" id="hud">
+  <div class="hud-left">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      类直 <small id="difficultyBadge">标准</small>
+    </div>
+    <div class="health-card" aria-label="直升机机体完整度">
+      <div class="health-top">
+        <span class="health-label"><i class="dot"></i>机体完整度</span>
+        <span class="health-value" id="healthText">100%</span>
+      </div>
+      <div class="health-track" aria-hidden="true">
+        <i class="health-seg on" id="hpSeg0"></i>
+        <i class="health-seg on" id="hpSeg1"></i>
+      </div>
+      <div class="health-sub">
+        <span id="healthStatus">所有系统正常</span>
+        <span class="repair-pill hidden" id="repairPill"><i></i><span id="repairText">自动维修 0.0s</span></span>
+      </div>
+    </div>
+    <div class="buff-row" id="buffRow" aria-live="polite">
+      <span class="buff-chip magnet hidden" id="buffMagnet"><i>M</i>磁铁 <b id="magnetTime">30s</b></span>
+      <span class="buff-chip shield hidden" id="buffShield"><i>S</i>护罩 <b id="shieldTime">30s</b></span>
+      <span class="buff-chip boost hidden" id="buffBoost"><i>B</i>突进 <b id="boostTime">5s</b></span>
+    </div>
+  </div>
+
+  <div class="hud-right">
+    <div class="stats">
+      <div class="stat-card coin-card">
+        <span><i class="coin-dot" aria-hidden="true"></i>金币</span>
+        <strong id="coinText">0</strong><em id="coinGoal">枚</em>
+        <div class="coin-gain" id="coinGain" role="status" hidden></div>
+      </div>
+      <div class="stat-card">
+        <span id="distanceLabel">航程</span>
+        <strong id="distanceText">0</strong><em id="distanceUnit">m</em>
+      </div>
+      <button class="icon-btn" id="muteBtn" type="button" aria-label="切换声音" title="切换声音 (M)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6 9H3v6h3l5 4V5Z"></path>
+          <path class="sound-wave" d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path class="sound-wave" d="M18.5 5.5a9 9 0 0 1 0 13"></path>
+          <path class="mute-slash" d="m16 9 5 6m0-6-5 6" style="display:none"></path>
+        </svg>
+      </button>
+    </div>
+    <div class="best-line" id="bestLine">最佳 <b id="bestText">0</b> m</div>
+  </div>
+</div>
+
+<div class="lightning-cue hidden" id="lightningCue" aria-hidden="true">
+  <svg viewBox="0 0 64 64">
+    <circle cx="32" cy="32" r="27" fill="#201649" stroke="#a28ad0" stroke-opacity=".5" stroke-width="2"/>
+    <path class="charge-bolt" d="M34.5 14 21 34h9l-.5 16L44 28h-9.4z"/>
+  </svg>
+</div>
+
+<button class="defense-btn" id="defenseBtn" type="button" data-phase="ready"
+  aria-label="开启雷电防御场" aria-keyshortcuts="ArrowDown S" aria-describedby="defenseStatus">
+  <span class="defense-orb" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13.6 1.5 4 13.4h6L9.7 22.5l10.4-13h-6.5z"/></svg>
+  </span>
+  <span class="defense-text">
+    <b>雷电防御 <kbd>↓ / S</kbd></b>
+    <span id="defenseStatus">已就绪</span>
+  </span>
+</button>
+
+<div class="mobile-controls" aria-label="触摸控制">
+  <div class="mobile-cluster">
+    <button class="touch-btn" type="button" data-action="left" aria-label="向左变道">‹</button>
+    <button class="touch-btn" type="button" data-action="right" aria-label="向右变道">›</button>
+  </div>
+  <div class="mobile-cluster">
+    <button class="touch-btn jump" type="button" data-action="jump" aria-label="向上飞跃">飞跃</button>
+  </div>
+</div>
+
+<div class="screen start-screen" id="startScreen">
+  <main class="flight-menu">
+    <section class="home-menu" id="homeMenu" aria-label="游戏首页">
+      <div class="home-copy">
+        <h1>类直</h1>
+        <p class="home-intro">驾驶直升机穿越五条云端航道。</p>
+        <nav class="mode-entries" aria-label="选择游戏模式">
+          <button type="button" id="levelMode">
+            <span class="mode-title">闯关模式</span>
+            <span class="mode-detail">洛杉矶沿海航线 · 20 关</span>
+            <span class="mode-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button type="button" id="endlessMode">
+            <span class="mode-title">无尽模式</span>
+            <span class="mode-detail">五档难度 · 挑战最远航程</span>
+            <span class="mode-arrow" aria-hidden="true">↗</span>
+          </button>
+        </nav>
+        <p class="menu-controls"><span><kbd>← →</kbd> 变道</span><span><kbd>↑ / 空格</kbd> 飞跃</span><span><kbd>S</kbd> 雷电防御</span></p>
+      </div>
+    </section>
+
+    <div class="menu-topbar" id="menuTopbar" hidden>
+      <button class="menu-back" id="menuBack" type="button">← 返回首页</button>
+      <span class="menu-wordmark">类直</span>
+    </div>
+
+    <section id="levelMenu" class="campaign-menu" aria-labelledby="campaignHeading" hidden>
+      <header class="campaign-header">
+        <div><p>闯关模式</p><h2 id="campaignHeading">洛杉矶沿海航线</h2></div>
+        <p class="route-progress" id="levelMapProgress"></p>
+      </header>
+      <div class="campaign-layout">
+        <div class="map-box">
+          <div class="map-viewport" id="mapViewport" tabindex="0" aria-label="卫星选关地图，可拖动或滚动查看">
+            <div class="map-stage" id="mapStage">
+              <canvas class="map-track" id="mapTrack" aria-hidden="true"></canvas>
+              <span class="map-label" style="left:64%;top:38%">洛杉矶</span>
+              <span class="map-label" style="left:67%;top:67%">长滩</span>
+              <span class="map-label map-label-water" style="left:34%;top:66%">圣莫尼卡湾</span>
+              <div class="level-markers" id="levelGrid" role="group" aria-label="选择关卡"></div>
+            </div>
+          </div>
+          <div class="map-controls" role="group" aria-label="地图缩放">
+            <button id="mapZoomOut" type="button" aria-label="缩小地图">−</button>
+            <button id="mapZoomFit" type="button" aria-label="显示全图">全图</button>
+            <button id="mapZoomIn" type="button" aria-label="放大地图">+</button>
+          </div>
+        </div>
+        <aside class="level-brief" aria-label="所选关卡">
+          <p class="brief-coordinates" id="levelBriefCoords"></p>
+          <h3 id="levelBriefTitle"></h3>
+          <p class="brief-stars" id="levelBriefStars"></p>
+          <p class="brief-goal" id="levelBriefCoins"></p>
+          <p id="levelBriefTip" aria-live="polite"></p>
+          <button class="primary-btn" id="levelStartBtn" type="button">起飞 <span class="btn-key">SPACE</span></button>
+          <p class="star-guide">紫环金币需跳起拾取。通关得一星，金币达到 70% 得两星、90% 得三星。</p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="endlessMenu" class="endless-menu" aria-labelledby="endlessHeading" hidden>
+      <h2 id="endlessHeading">无尽模式</h2>
+      <p class="endless-intro">选择难度，挑战最远航程。</p>
+      <div class="difficulty-options" id="difficultyOptions" role="group" aria-label="难度">
+        <button class="difficulty-btn" type="button" data-difficulty="starter">新手</button>
+        <button class="difficulty-btn" type="button" data-difficulty="easy">悠闲</button>
+        <button class="difficulty-btn" type="button" data-difficulty="normal">标准</button>
+        <button class="difficulty-btn" type="button" data-difficulty="hard">困难</button>
+        <button class="difficulty-btn" type="button" data-difficulty="expert">极限</button>
+      </div>
+      <div class="difficulty-brief">
+        <p class="difficulty-current" id="difficultyHint"></p>
+        <p class="difficulty-summary" id="difficultySummary"></p>
+      </div>
+      <p class="endless-pickups">大金币 +5 · 磁铁吸金币 · 护罩挡一次撞击 · 火箭冲刺 5 秒</p>
+      <div class="start-actions">
+        <button class="primary-btn" id="startBtn" type="button">起飞 <span class="btn-key">SPACE</span></button>
+        <span class="start-meta">最佳航程 <b id="startBest">0 m</b></span>
+      </div>
+    </section>
+    <p class="map-source"><a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless by EOX IT Services GmbH</a><span> · Contains modified Copernicus Sentinel data 2016 &amp; 2017 · </span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
+  </main>
+</div>
+<div class="screen hidden" id="pauseScreen">
+  <div class="modal-card">
+    <div class="pause-icon" aria-hidden="true"></div>
+    <h2 class="modal-title">悬停中</h2>
+    <p class="modal-desc">按 P / Esc 或点击「继续飞行」。</p>
+    <div class="modal-actions" style="margin-top:23px">
+      <button class="ghost-btn" id="menuFromPause" type="button">返回菜单</button>
+      <button class="ghost-btn" id="restartFromPause" type="button">重新起飞</button>
+      <button class="primary-btn" id="resumeBtn" type="button">继续飞行 <span class="btn-key">P</span></button>
+    </div>
+  </div>
+</div>
+
+<div class="screen hidden" id="gameoverScreen">
+  <div class="modal-card">
+    <h2 class="modal-title" id="resultTitle">航程结束</h2>
+    <p class="modal-desc" id="crashReason">飞鱼号撞上了障碍。</p>
+    <p class="result-stars hidden" id="resultStars"></p>
+    <div class="result-grid">
+      <div class="result">
+        <span>存活时间</span>
+        <strong id="finalTime">0.0 s</strong>
+      </div>
+      <div class="result">
+        <span>本次航程</span>
+        <strong id="finalDistance">0<em>m</em></strong>
+      </div>
+      <div class="result coins">
+        <span>本次金币</span>
+        <strong id="finalCoins">0<em>枚</em></strong>
+      </div>
+      <div class="result best">
+        <span id="resultExtraLabel">最佳纪录</span>
+        <strong id="finalBest">0<em>m</em></strong>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="ghost-btn" id="backToStart" type="button">返回菜单</button>
+      <button class="primary-btn" id="restartBtn" type="button">再次起飞 <span class="btn-key">SPACE</span></button>
+      <button class="ghost-btn hidden" id="nextLevel" type="button">下一关</button>
+    </div>
+    <p class="screen-note">按 R / Space 也可以直接重新开始</p>
+  </div>
+</div>
+
+<script type="module" src="./src/game.js"></script>
+</body>
+</html>

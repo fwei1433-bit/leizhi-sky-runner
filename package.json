@@ -1,0 +1,11 @@
+{
+  "name": "sky-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:offline": "node tools/build-offline.js",
+    "start": "node tools/serve.js",
+    "test": "node --test"
+  }
+}
