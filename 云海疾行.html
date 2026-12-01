@@ -917,6 +917,8 @@ const LANE_CENTERS = Array.from({ length: LANE_COUNT }, (_, i) => -TRACK_HALF + 
 const CAM_DIST = 9.4;
 const PITCH = 0.46;
 const ROW_GAP = 5.6;
+const BIRD_ENTRY_DISTANCE = ROW_GAP * 9;
+const BIRD_ATTACK_DISTANCE = ROW_GAP * 2;
 const RENDER_Z = 128;
 const VIEW_AHEAD = 150;
 const JUMP_VELOCITY = 9.9;
@@ -980,7 +982,7 @@ const STATE = Object.freeze({
   CRASHING: 'crashing',
   OVER: 'over'
 });
-return { LANE_COUNT, LANE_WIDTH, TRACK_HALF, LANE_CENTERS, CAM_DIST, PITCH, ROW_GAP, RENDER_Z, VIEW_AHEAD, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, LEVEL_SECONDS, LEVEL_COUNT, RECOVERY_TIME, INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, ROTOR_START_TIME, TAKEOFF_TIME, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, DIFFICULTIES, DEFAULT_DIFFICULTY, STATE };
+return { LANE_COUNT, LANE_WIDTH, TRACK_HALF, LANE_CENTERS, CAM_DIST, PITCH, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE, RENDER_Z, VIEW_AHEAD, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, LEVEL_SECONDS, LEVEL_COUNT, RECOVERY_TIME, INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, ROTOR_START_TIME, TAKEOFF_TIME, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, DIFFICULTIES, DEFAULT_DIFFICULTY, STATE };
 })();
 
 modules["math.js"] = (() => {
@@ -996,13 +998,202 @@ const easeInOutCubic = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3
 return { TAU, clamp, lerp, damp, rand, pick, easeOutCubic, easeInCubic, easeInOutCubic };
 })();
 
+modules["levels.js"] = (() => {
+const { DIFFICULTIES, LEVEL_SECONDS, LEVEL_COUNT, ROW_GAP } = modules["config.js"];
+const { lerp } = modules["math.js"];
+
+function getLevel(number) {
+  const normal = DIFFICULTIES.normal;
+  const expert = DIFFICULTIES.expert;
+  const progress = Math.min((number - 1) / 14, 1);
+  const late = Math.max(0, (number - 15) / 5);
+  const totalProgress = (number - 1) / (LEVEL_COUNT - 1);
+  const profile = {
+    severity: lerp(normal.severity, expert.severity, progress) + 0.19 * late,
+    baseSpeed: lerp(normal.baseSpeed, expert.baseSpeed, progress) + 5 * late,
+    maxSpeed: lerp(normal.maxSpeed, expert.maxSpeed, progress) + 10 * late,
+    rampSeconds: lerp(normal.rampSeconds, expert.rampSeconds, progress) - 5 * late,
+    obstacleFactor: lerp(normal.obstacleFactor, expert.obstacleFactor, progress) + 0.2 * late,
+    laneChangeChance: lerp(normal.laneChangeChance, expert.laneChangeChance, progress) + 0.07 * late,
+    birdStart: lerp(normal.birdStart, expert.birdStart, progress) - 12 * late,
+    birdGap: lerp(normal.birdGap, expert.birdGap, progress) - 10 * late,
+    stormStart: lerp(normal.stormStart, expert.stormStart, progress) - late,
+  };
+  const finish = levelDistance(profile, LEVEL_SECONDS);
+  return {
+    ...profile, number, name: '第 ' + number + ' 关',
+    highClouds: number >= 2, birds: number >= 3, lightning: number >= 5,
+    fatalTallCloud: number >= 11,
+    coins: 100 + Math.round(200 * totalProgress),
+    bigCoins: 6 + Math.floor(8 * totalProgress),
+    highCoins: 9 + Math.round(9 * totalProgress),
+    finish, clearStart: finish - ROW_GAP * 7
+  };
+}
+
+function flightSpeed(profile, seconds) {
+  return profile.baseSpeed - (profile.maxSpeed - profile.baseSpeed) * Math.expm1(-seconds / profile.rampSeconds);
+}
+
+function levelDistance(level, seconds) {
+  const { baseSpeed, maxSpeed, rampSeconds } = level;
+  return maxSpeed * seconds + (maxSpeed - baseSpeed) * rampSeconds * Math.expm1(-seconds / rampSeconds);
+}
+
+function levelStars(collected, total) {
+  if (collected >= total) return 4;
+  if (collected * 10 >= total * 9) return 3;
+  if (collected * 10 >= total * 7) return 2;
+  return 1;
+}
+
+function loadLevelStars() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('skyRunnerLevelStars') ?? '[]');
+    return Array.from({ length: LEVEL_COUNT }, (_, i) => {
+      const stars = saved?.[i];
+      return Number.isInteger(stars) && stars >= 1 && stars <= 4 ? stars : 0;
+    });
+  } catch (_) {
+    return Array(LEVEL_COUNT).fill(0);
+  }
+}
+
+function saveLevelStars(stars) {
+  try { localStorage.setItem('skyRunnerLevelStars', JSON.stringify(stars)); } catch (_) {}
+}
+return { getLevel, flightSpeed, levelDistance, levelStars, loadLevelStars, saveLevelStars };
+})();
+
+modules["track-paths.js"] = (() => {
+const { LANE_COUNT, ROW_GAP, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT } = modules["config.js"];
+const { flightSpeed, levelDistance } = modules["levels.js"];
+
+const lanes = Array.from({ length: LANE_COUNT }, (_, lane) => lane);
+const neighbors = lanes.map(lane => lanes.filter(next => Math.abs(next - lane) === 1));
+const apexTime = JUMP_VELOCITY / GRAVITY;
+// This lets the existing lateral easing cover more than 94% of one lane.
+const switchTime = 0.18;
+
+function timeAt(profile, distance) {
+  let time = distance / profile.baseSpeed;
+  for (let i = 0; i < 7; i++) {
+    time += (distance - levelDistance(profile, time)) / flightSpeed(profile, time);
+  }
+  return time;
+}
+
+function trackTimeline(profile, startZ, count) {
+  const boundaries = Array.from({ length: count + 1 }, (_, i) =>
+    timeAt(profile, startZ + (i - 0.5) * ROW_GAP));
+  return boundaries.slice(0, -1).map((start, i) => ({
+    start, center: timeAt(profile, startZ + i * ROW_GAP), end: boundaries[i + 1]
+  }));
+}
+
+function jumpWindow(timeline, index) {
+  const launch = timeline[index].center - apexTime;
+  const land = timeline[index].center + apexTime;
+  // Use at least one earlier row boundary to get into the jumping lane.
+  const takeoffRow = timeline.findIndex(row => row.end > launch);
+  const first = Math.min(takeoffRow - 1, timeline.findIndex(row => row.end > launch - switchTime));
+  const last = timeline.findIndex(row => row.end >= land + switchTime);
+  if (launch - switchTime <= timeline[0].start || last < 0 || first < 0) return null;
+  return { first, last, takeoffRow, launch, land, center: index };
+}
+
+function routeQuota(profile) {
+  if (profile.severity < 0.15) return 5;
+  if (profile.severity < 0.45) return 4;
+  if (profile.severity < 0.8) return 3;
+  return profile.severity < 1.2 ? 2 : 1;
+}
+
+function jumpY(time, launch) {
+  const t = time - launch;
+  return Math.max(0, t * (JUMP_VELOCITY - GRAVITY * t / 2));
+}
+
+function hazardAt(row, lane) {
+  const cell = row.cells[lane];
+  if (cell && cell.type !== 'bird') return cell.type;
+  // Either landing lane of a bird can be unsafe at the row crossing.
+  return row.cells.some(other => other?.type === 'bird' && Math.abs(other.lane - lane) === 1) ? 'bird' : null;
+}
+
+function cleared(type, row, launch) {
+  if (!type) return true;
+  if (type === 'tall') {
+    return Math.min(jumpY(row.start, launch), jumpY(row.end, launch)) >= HIGH_CLEAR_HEIGHT;
+  }
+  return jumpY(row.center, launch) >= LOW_CLEAR_HEIGHT;
+}
+
+function checkTrackPaths(rows, timeline, entryLane, exitLane, quota) {
+  const hazards = rows.map(row => lanes.map(lane => hazardAt(row, lane)));
+  const jumpEdges = rows.map(() => lanes.map(() => []));
+  for (const [index, row] of rows.entries()) {
+    if (!row.cells.some(cell => cell && cell.type !== 'bird')) continue;
+    const span = jumpWindow(timeline, index);
+    if (!span) continue;
+    const { takeoffRow, last, launch, land } = span;
+    for (const lane of lanes) {
+      const type = hazards[index][lane];
+      if (type !== 'low' && type !== 'tall') continue;
+      let clear = true;
+      for (let i = takeoffRow; i <= last; i++) {
+        if (!cleared(hazards[i][lane], timeline[i], launch)) {
+          clear = false;
+          break;
+        }
+      }
+      if (!clear) continue;
+
+      for (const next of neighbors[lane]) {
+        // Keep the requested destination lane clear from landing through the
+        // end of the switch, including any tile touched in that interval.
+        const canExit = hazards.every((row, i) =>
+          i > last || timeline[i].end <= land || !row[next]);
+        if (canExit) jumpEdges[takeoffRow][lane].push({ row: last + 1, lane: next });
+      }
+    }
+  }
+
+  // States sit at row boundaries. Ground transitions conservatively require
+  // both lanes to be clear, and jump edges span the original ballistic flight.
+  const paths = Array.from({ length: rows.length + 1 }, () => lanes.map(() => [0, 0]));
+  paths[0][entryLane][0] = 1;
+  for (const [i, row] of hazards.entries()) {
+    for (const lane of lanes) {
+      const [ground, jumped] = paths[i][lane];
+      if (!ground && !jumped) continue;
+      if (!row[lane]) {
+        for (const next of [lane, ...neighbors[lane]]) {
+          if (row[next]) continue;
+          paths[i + 1][next][0] = Math.min(quota, paths[i + 1][next][0] + ground);
+          paths[i + 1][next][1] = Math.min(quota, paths[i + 1][next][1] + jumped);
+        }
+      }
+      for (const exit of jumpEdges[i][lane]) {
+        paths[exit.row][exit.lane][1] = Math.min(quota, paths[exit.row][exit.lane][1] + ground + jumped);
+      }
+    }
+  }
+  const [ground, jumped] = paths[rows.length][exitLane];
+  return { count: Math.min(quota, ground + jumped), ground, jumped };
+}
+return { trackTimeline, jumpWindow, routeQuota, checkTrackPaths };
+})();
+
 modules["track.js"] = (() => {
-const { LANE_COUNT, LANE_CENTERS, LANE_WIDTH, ROW_GAP, VIEW_AHEAD } = modules["config.js"];
+const { LANE_COUNT, LANE_CENTERS, LANE_WIDTH, ROW_GAP, VIEW_AHEAD, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE } = modules["config.js"];
 const { clamp, lerp, TAU } = modules["math.js"];
+const { checkTrackPaths, jumpWindow, routeQuota, trackTimeline } = modules["track-paths.js"];
 
 const CENTER_LANE = Math.floor(LANE_COUNT / 2);
 const FIRST_ROW = 45;
 const LANES = Array.from({ length: LANE_COUNT }, (_, lane) => lane);
+const MAX_CLOUD_RUN = 2;
 
 function createTrack(difficulty, random = Math.random, level = null) {
   const rows = [];
@@ -1013,6 +1204,11 @@ function createTrack(difficulty, random = Math.random, level = null) {
   let special = null;
   let specialCount = 0;
   let index = 0;
+  let cloudShortfall = 0;
+  const cloudRuns = LANES.map(() => 0);
+  const rowCount = level ? Math.floor((level.clearStart - FIRST_ROW) / ROW_GAP) + 1 : Infinity;
+  const segmentRows = Math.max(36, Math.ceil(difficulty.maxSpeed * 6.2 / ROW_GAP));
+  const quota = routeQuota(difficulty);
   const between = (min, max) => lerp(min, max, random());
   const choose = list => list[Math.floor(random() * list.length)];
   const highChance = clamp(0.35 + 0.09 * difficulty.severity, 0.35, 0.47);
@@ -1042,7 +1238,6 @@ function createTrack(difficulty, random = Math.random, level = null) {
   const levelCoinSlots = new Map();
   if (level) {
     const slots = level.coins - level.bigCoins * 4;
-    const rowCount = Math.floor((level.clearStart - FIRST_ROW) / ROW_GAP) + 1;
     const highSlots = new Set(Array.from({ length: level.highCoins }, (_, i) =>
       Math.floor((i + 0.5) * slots / level.highCoins)));
     for (let i = 0; i < slots; i++) {
@@ -1074,7 +1269,7 @@ function createTrack(difficulty, random = Math.random, level = null) {
       addCoin(row, special.coinLane);
       if (special.remaining >= 2) {
         for (const lane of [0, 2, 4]) {
-          if (lane !== route) row.cells[lane] = cloud(lane);
+          if (lane !== route && cloudRuns[lane] < MAX_CLOUD_RUN) row.cells[lane] = cloud(lane);
         }
       }
       if (special.remaining === 2) addItem(row, 'bigCoin', 4 - special.coinLane);
@@ -1088,61 +1283,118 @@ function createTrack(difficulty, random = Math.random, level = null) {
     return true;
   }
 
-  function populateObstacles(row) {
+  function populateObstacles(row, window) {
     const progress = clamp((row.wz - FIRST_ROW) / 5000, 0, 1);
     const previousLane = route;
-    const firstBirdDue = lastBirdWz === -Infinity && row.wz >= difficulty.birdStart + 75;
-    const bird = difficulty.birds !== false && row.wz >= difficulty.birdStart &&
-      row.wz - lastBirdWz >= difficulty.birdGap && (firstBirdDue || random() < 0.12 + 0.04 * difficulty.severity);
+    const birdDue = lastBirdWz === -Infinity ? row.wz >= difficulty.birdStart + 75 :
+      row.wz - lastBirdWz >= difficulty.birdGap + ROW_GAP * 4;
+    const bird = !window && difficulty.birds !== false && row.wz >= difficulty.birdStart &&
+      row.wz - lastBirdWz >= difficulty.birdGap && (birdDue || random() < 0.12 + 0.04 * difficulty.severity);
 
     if (bird) {
       // Keep the approach lane, the bird's origin and both possible landing
       // lanes open. At an edge, the third open lane is two lanes away.
-      const open = LANES.slice(clamp(route - 1, 0, LANE_COUNT - 3), clamp(route - 1, 0, LANE_COUNT - 3) + 3);
-      row.cells[route] = { type: 'bird', lane: route, seed: random() };
-      for (const lane of LANES) {
-        if (!open.includes(lane)) row.cells[lane] = cloud(lane);
+      const openCenter = clamp(route, 1, LANE_COUNT - 2);
+      const outer = LANES.filter(lane => Math.abs(lane - openCenter) > 1);
+      if (outer.every(lane => cloudRuns[lane] < MAX_CLOUD_RUN)) {
+        row.cells[route] = { type: 'bird', lane: route, seed: random() };
+        for (const lane of outer) row.cells[lane] = cloud(lane);
+        lastBirdWz = row.wz;
+        return;
       }
-      lastBirdWz = row.wz;
-      return;
     }
 
-    if (row.index > 3 && random() < difficulty.laneChangeChance) {
-      route = choose(LANES.filter(lane => Math.abs(lane - route) === 1));
+    const pressure = Math.max(0, difficulty.severity - 0.55);
+    // Higher difficulties sometimes converge on a single open lane. Skip
+    // these rows whenever the spacing rule would prevent placing four clouds.
+    const narrowRow = !window && row.index >= 6 && pressure > 0 &&
+      cloudRuns.every(run => run < MAX_CLOUD_RUN) && random() < pressure * 0.9;
+    if (!window && !narrowRow && row.index > 3 && random() < difficulty.laneChangeChance) {
+      const sides = LANES.filter(lane => Math.abs(lane - route) === 1);
+      const atLimit = sides.filter(lane => cloudRuns[lane] === MAX_CLOUD_RUN);
+      const keepLane = !atLimit.length && cloudShortfall > 0 && pressure > 0 && random() < pressure * 0.55;
+      if (!keepLane) route = choose(atLimit.length && random() < pressure ? atLimit : sides);
     }
     row.safeLane = route;
-    const available = LANES.filter(lane => lane !== route && lane !== previousLane);
+    const forcedCloud = row.index === window?.center;
+    const available = LANES.filter(lane => lane !== route && lane !== previousLane &&
+      lane !== window?.lane && cloudRuns[lane] < MAX_CLOUD_RUN);
     const roll = random();
     const density = clamp(difficulty.obstacleFactor, 0.4, 1.8);
     let count = roll < 0.22 ? 1 : roll < 0.62 ? 2 : 3;
     if (random() < Math.abs(density - 1) * 1.2) count += Math.sign(density - 1);
     if (random() < progress * 0.16) count++;
     if (row.index < 6) count = Math.min(count, row.index < 3 ? 1 : 2);
-    count = clamp(count, 1, available.length);
-    for (let i = 0; i < count; i++) {
-      const lane = choose(available);
-      available.splice(available.indexOf(lane), 1);
+    // Keep the original density rolls. Carry a small deficit to the following
+    // rows so spacing clouds doesn't turn a dense stretch into a quiet one.
+    const desired = narrowRow ? LANE_COUNT - 1 : clamp(count, 1, LANE_COUNT - (route === previousLane ? 1 : 2));
+    const wanted = desired + cloudShortfall - Number(forcedCloud);
+    const cloudCount = Math.min(available.length, wanted);
+    cloudShortfall = clamp(wanted - cloudCount, 0, 2);
+    const ranked = available.map(lane => ({
+      lane, weight: random() + cloudRuns[lane] * 1.8 +
+        Math.abs(lane - route) * pressure * 0.3
+    })).sort((a, b) => a.weight - b.weight);
+    for (const { lane } of ranked.slice(0, cloudCount)) {
       row.cells[lane] = cloud(lane);
     }
+    if (forcedCloud) row.cells[window.lane] = cloud(window.lane);
   }
 
-  function makeRow(wz) {
+  function makeRow(wz, window, specialAllowed) {
     const row = { wz, index: index++, cells: Array(LANE_COUNT).fill(null), coins: [], items: [], safeLane: route };
-    if (!level && populateSpecial(row)) return row;
-    populateObstacles(row);
-    if (level) {
-      const coin = levelCoinSlots.get(row.index);
-      if (coin) addCoin(row, route, coin.value, coin.minAltitude);
-    } else if (row.index % 2 === 0) {
-      addCoin(row, route);
+    if (level || (!special && !specialAllowed) || !populateSpecial(row)) {
+      populateObstacles(row, window);
+      if (level) {
+        const coin = levelCoinSlots.get(row.index);
+        if (coin) addCoin(row, route, coin.value, coin.minAltitude);
+      } else if (row.index % 2 === 0) {
+        addCoin(row, route);
+      }
+    }
+    for (const lane of LANES) {
+      const type = row.cells[lane]?.type;
+      cloudRuns[lane] = type === 'low' || type === 'tall' ? cloudRuns[lane] + 1 : 0;
     }
     return row;
   }
 
-  function advance(distance) {
-    while (nextWz - distance < VIEW_AHEAD && (!level || nextWz <= level.clearStart)) {
-      rows.push(makeRow(nextWz));
+  function appendSegment(length) {
+    const firstIndex = index;
+    const timeline = trackTimeline(difficulty, nextWz, length);
+    const entryLane = route;
+    const center = Math.floor(length * between(0.41, 0.59));
+    const span = jumpWindow(timeline, center);
+    const segment = [];
+    let window = null;
+    for (let i = 0; i < length; i++) {
+      if (i === span.first) {
+        window = { center: firstIndex + center, lane: choose(LANES.filter(lane => Math.abs(lane - route) === 1)) };
+      }
+      const inWindow = i >= span.first && i <= span.last;
+      const specialAllowed = i + 3 < span.first || i > span.last;
+      segment.push(makeRow(nextWz, inWindow ? window : null, specialAllowed));
       nextWz += ROW_GAP;
+    }
+    segment[0].segmentStart = true;
+
+    let proof = checkTrackPaths(segment, timeline, entryLane, route, quota);
+    if (proof.count < quota) {
+      // Give a narrow segment extra approach choices without clearing the
+      // rest of the track or changing its reward placement.
+      for (const row of segment.slice(0, 6)) row.cells.fill(null);
+      proof = checkTrackPaths(segment, timeline, entryLane, route, quota);
+    }
+    if (proof.count < quota || !proof.ground || !proof.jumped) {
+      throw new Error('Could not connect a safe ground route and jump route across the track segment.');
+    }
+    rows.push(...segment);
+  }
+
+  function advance(distance) {
+    while (nextWz - distance < VIEW_AHEAD && index < rowCount) {
+      const remaining = rowCount - index;
+      appendSegment(remaining < segmentRows * 2 ? remaining : segmentRows);
     }
     while (rows.length && rows[0].wz - distance < -16) rows.shift();
     return rows;
@@ -1156,17 +1408,25 @@ function birdDirection(lane, playerX, random = Math.random) {
   return Math.sign(playerLane - lane) || (random() < 0.5 ? -1 : 1);
 }
 
-function birdAt(cell, z) {
+function birdAt(cell, z, time = 0) {
   const direction = cell.flightDirection;
-  const progress = direction ? clamp(1 - z / (ROW_GAP * 2), 0, 1.65) : 0;
+  const attack = direction ? clamp(1 - z / BIRD_ATTACK_DISTANCE, 0, 1.65) : 0;
+  const entryEnd = ROW_GAP * 3.25;
+  const approach = clamp((BIRD_ENTRY_DISTANCE - z) / (BIRD_ENTRY_DISTANCE - entryEnd), 0, 1);
+  const entry = approach ** 2 * (3 - 2 * approach);
+  const fade = clamp(approach / 0.24, 0, 1);
+  const side = cell.seed < 0.5 ? -1 : 1;
+  const remaining = 1 - entry;
   return {
-    x: LANE_CENTERS[cell.lane] + (direction ?? 0) * LANE_WIDTH * progress,
-    y: progress * 0.48,
-    z,
-    dir: direction ?? (cell.seed > 0.5 ? 1 : -1),
-    age: progress * 0.84 + cell.seed * TAU,
+    x: LANE_CENTERS[cell.lane] + side * 15.5 * remaining + (direction ?? 0) * LANE_WIDTH * attack,
+    y: 9.4 * remaining + attack * 0.48,
+    z: z + 14 * remaining,
+    dir: direction ?? -side,
+    age: time + cell.seed * TAU,
     flapSpeed: 17,
-    scale: 0.95,
+    scale: lerp(0.73, 0.95, entry),
+    alpha: fade ** 2 * (3 - 2 * fade),
+    entry,
     hue: Number(cell.seed > 0.5)
   };
 }
@@ -1272,73 +1532,6 @@ function warningPulse(charge, now) {
   return { progress, beat: Math.floor(phase), glow: (0.5 + 0.5 * Math.cos(phase * Math.PI * 2)) ** 1.6 };
 }
 return { createWeather, warningPulse };
-})();
-
-modules["levels.js"] = (() => {
-const { DIFFICULTIES, LEVEL_SECONDS, LEVEL_COUNT, ROW_GAP } = modules["config.js"];
-const { lerp } = modules["math.js"];
-
-function getLevel(number) {
-  const normal = DIFFICULTIES.normal;
-  const expert = DIFFICULTIES.expert;
-  const progress = Math.min((number - 1) / 14, 1);
-  const late = Math.max(0, (number - 15) / 5);
-  const totalProgress = (number - 1) / (LEVEL_COUNT - 1);
-  const profile = {
-    severity: lerp(normal.severity, expert.severity, progress) + 0.19 * late,
-    baseSpeed: lerp(normal.baseSpeed, expert.baseSpeed, progress) + 5 * late,
-    maxSpeed: lerp(normal.maxSpeed, expert.maxSpeed, progress) + 10 * late,
-    rampSeconds: lerp(normal.rampSeconds, expert.rampSeconds, progress) - 5 * late,
-    obstacleFactor: lerp(normal.obstacleFactor, expert.obstacleFactor, progress) + 0.2 * late,
-    laneChangeChance: lerp(normal.laneChangeChance, expert.laneChangeChance, progress) + 0.07 * late,
-    birdStart: lerp(normal.birdStart, expert.birdStart, progress) - 12 * late,
-    birdGap: lerp(normal.birdGap, expert.birdGap, progress) - 10 * late,
-    stormStart: lerp(normal.stormStart, expert.stormStart, progress) - late,
-  };
-  const finish = levelDistance(profile, LEVEL_SECONDS);
-  return {
-    ...profile, number, name: '第 ' + number + ' 关',
-    highClouds: number >= 2, birds: number >= 3, lightning: number >= 5,
-    fatalTallCloud: number >= 11,
-    coins: 100 + Math.round(200 * totalProgress),
-    bigCoins: 6 + Math.floor(8 * totalProgress),
-    highCoins: 9 + Math.round(9 * totalProgress),
-    finish, clearStart: finish - ROW_GAP * 7
-  };
-}
-
-function flightSpeed(profile, seconds) {
-  return profile.baseSpeed - (profile.maxSpeed - profile.baseSpeed) * Math.expm1(-seconds / profile.rampSeconds);
-}
-
-function levelDistance(level, seconds) {
-  const { baseSpeed, maxSpeed, rampSeconds } = level;
-  return maxSpeed * seconds + (maxSpeed - baseSpeed) * rampSeconds * Math.expm1(-seconds / rampSeconds);
-}
-
-function levelStars(collected, total) {
-  if (collected >= total) return 4;
-  if (collected * 10 >= total * 9) return 3;
-  if (collected * 10 >= total * 7) return 2;
-  return 1;
-}
-
-function loadLevelStars() {
-  try {
-    const saved = JSON.parse(localStorage.getItem('skyRunnerLevelStars') ?? '[]');
-    return Array.from({ length: LEVEL_COUNT }, (_, i) => {
-      const stars = saved?.[i];
-      return Number.isInteger(stars) && stars >= 1 && stars <= 4 ? stars : 0;
-    });
-  } catch (_) {
-    return Array(LEVEL_COUNT).fill(0);
-  }
-}
-
-function saveLevelStars(stars) {
-  try { localStorage.setItem('skyRunnerLevelStars', JSON.stringify(stars)); } catch (_) {}
-}
-return { getLevel, flightSpeed, levelDistance, levelStars, loadLevelStars, saveLevelStars };
 })();
 
 modules["coins.js"] = (() => {
@@ -3677,7 +3870,8 @@ modules["scene.js"] = (() => {
 const { createLandRenderer } = modules["land-renderer.js"];
 const { drawFallbackLand } = modules["landscape.js"];
 const { createGeography } = modules["geography.js"];
-const { LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, CRASH_DIVE_TIME, STATE } = modules["config.js"];
+const { LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE,
+  CRASH_DIVE_TIME, STATE } = modules["config.js"];
 const { TAU, clamp, lerp, rand, easeOutCubic, easeInOutCubic } = modules["math.js"];
 
 const { drawHelicopter } = modules["helicopter.js"];
@@ -4148,7 +4342,9 @@ function createScene(game, ctx, camera) {
       for (const cell of row.cells) {
         if (!cell || cell.shattered || z > RENDER_Z) continue;
         if (cell.type === 'bird') {
-          if (z <= 40) objects.push({ cell, z, kind: 'bird' });
+          if (z > BIRD_ENTRY_DISTANCE) continue;
+          const bird = birdAt(cell, z, game.worldTime);
+          if (bird.alpha > 0) objects.push({ bird, z: bird.z, kind: 'bird' });
         } else if (z >= 0) {
           objects.push({ cell, z, kind: 'cloud' });
         }
@@ -4170,7 +4366,7 @@ function createScene(game, ctx, camera) {
       if (object.kind === 'cloud') drawCloudObject(object.cell, object.z);
       else if (object.kind === 'coin') drawCoin(object.coin, object.z);
       else if (object.kind === 'item') drawItem(object.item, object.z);
-      else drawBird(birdAt(object.cell, object.z));
+      else drawBird(object.bird);
     }
   }
 
@@ -4616,14 +4812,14 @@ function createScene(game, ctx, camera) {
   function drawBird(b) {
     const p = project(b.x, 0, b.z);
     if (p.x < -180 || p.x > game.W + 180) return;
-    const alpha = fogAlpha(b.z);
+    const alpha = fogAlpha(b.z) * b.alpha;
     const wing = Math.sin(b.age * b.flapSpeed) * 0.55;
     const s = p.s * b.scale;
 
     // 阴影
     const band = obstacleBand(b.z);
     ctx.save();
-    ctx.globalAlpha = 0.12 * alpha;
+    ctx.globalAlpha = 0.12 * alpha * b.entry ** 3;
     ctx.fillStyle = '#000712';
     ctx.beginPath();
     ctx.ellipse(p.x, p.y + 1, s * 0.44, band * 0.13, 0, 0, TAU);
@@ -4632,11 +4828,14 @@ function createScene(game, ctx, camera) {
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    ctx.rect(p.x - 2 * s, p.y - band - b.y * s, 4 * s, band + 2 + b.y * s);
-    ctx.clip();
+    if (b.entry === 1) {
+      ctx.beginPath();
+      ctx.rect(p.x - 2 * s, p.y - band - b.y * s, 4 * s, band + 2 + b.y * s);
+      ctx.clip();
+    }
     ctx.translate(p.x, p.y - band * 0.50 - b.y * s);
-    ctx.scale(b.dir * s, Math.min(s, band * 0.83));
+    ctx.scale(b.dir * s, lerp(s * 0.81, Math.min(s, band * 0.83), b.entry));
+    ctx.rotate(0.23 * (1 - b.entry));
 
     const lift = 0.23 + wing * 0.64;
     const wingGrad = ctx.createLinearGradient(0, -lift, -0.9, 0.12);
@@ -5291,20 +5490,27 @@ function createScene(game, ctx, camera) {
   }
 
   function drawBirdWarning() {
-    if (!game.birdWarning || game.state !== STATE.PLAYING) return;
+    if (!game.birdWarning || (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED)) return;
     const { row, cell } = game.birdWarning;
     const z = row.wz - game.distance;
-    const target = laneCenter(cell.lane) + cell.flightDirection * LANE_WIDTH;
-    if (Math.abs(target) > TRACK_HALF) return;
-    const point = project(target, 0, z);
+    const target = birdAt(cell, 0).x;
+    if (cell.shattered || z < 0 || Math.abs(target) > TRACK_HALF) return;
+    const urgency = 1 - clamp(z / BIRD_ATTACK_DISTANCE, 0, 1);
+    const point = project(target, 0.04, z);
+    const dash = clamp(point.s * 0.2, 5, 12);
     ctx.save();
-    ctx.globalAlpha = 0.6 + 0.17 * Math.cos(game.runSeconds * 12);
-    ctx.fillStyle = '#ed9761';
-    ctx.strokeStyle = '#ffe1aa';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = clamp(point.s * 0.065, 1.8, 3.4);
+    ctx.strokeStyle = 'rgba(250,107,125,' + lerp(0.60, 0.76, urgency) + ')';
+    ctx.lineCap = 'round';
+    ctx.setLineDash([dash, dash * 0.66]);
+    ctx.lineDashOffset = -game.runSeconds * 124;
     ctx.beginPath();
-    ctx.ellipse(point.x, point.y, point.s * 0.72, Math.max(2, point.s * 0.13), 0, 0, TAU);
-    ctx.fill();
+    // Inset the outline slightly from the edges of the destination tile.
+    for (const [side, depth] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const edge = project(target + side * LANE_WIDTH * 0.44, 0.04, z + depth * ROW_GAP * 0.40);
+      ctx.lineTo(edge.x, edge.y);
+    }
+    ctx.closePath();
     ctx.stroke();
     ctx.restore();
   }
@@ -5585,7 +5791,7 @@ return { bindInput };
 })();
 
 modules["game.js"] = (() => {
-const { LANE_COUNT, LANE_CENTERS, ROW_GAP, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
+const { LANE_COUNT, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
   INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
   ROTOR_START_TIME, TAKEOFF_TIME, CRASH_DIVE_TIME, DIFFICULTIES, STATE } = modules["config.js"];
 const { clamp, lerp, damp, rand, easeInOutCubic, TAU } = modules["math.js"];
@@ -5748,7 +5954,7 @@ function renderLevelMenu() {
   const briefing = {
     1: ['低云', '用 ← / → 变道，或按 ↑ / 空格飞越低云。'],
     2: ['高云', '优先变道。也可提前飞跃，让直升机在越过整格时保持高位。'],
-    3: ['海鸟', '海鸟在你靠近两格时向一侧飞离。走它原来的航道，或绕到相隔两格以上的航道。'],
+    3: ['海鸟', '海鸟从斜上方飞入。接近两格时，避开红色虚线框标出的航道。'],
     4: ['连续避障', '提前看前方两行，留出变道或飞跃的空间。'],
     5: ['雷电天气', '天空变紫后留意红色闪电提示。它快速闪烁时按 S / ↓ 开启防御。']
   };
@@ -6207,12 +6413,12 @@ function updateBirds(previousX) {
   game.birdWarning = null;
   for (const row of game.rows) {
     const z = row.wz - game.distance;
-    if (z < 0 || z > ROW_GAP * 2) continue;
+    if (z < 0 || z > BIRD_ATTACK_DISTANCE) continue;
     const cell = row.cells.find(candidate => candidate?.type === 'bird' && !candidate.shattered);
     if (!cell) continue;
     if (!cell.flightDirection) {
       const step = game.distance - game.prevDistance;
-      const fraction = step > 0 ? clamp((row.wz - ROW_GAP * 2 - game.prevDistance) / step, 0, 1) : 1;
+      const fraction = step > 0 ? clamp((row.wz - BIRD_ATTACK_DISTANCE - game.prevDistance) / step, 0, 1) : 1;
       cell.flightDirection = birdDirection(cell.lane, lerp(previousX, game.player.x, fraction));
     }
     game.birdWarning ??= { row, cell };

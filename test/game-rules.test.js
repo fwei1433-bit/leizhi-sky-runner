@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DIFFICULTIES, GRAVITY, JUMP_VELOCITY, LANE_COUNT, LANE_WIDTH, ROW_GAP } from '../src/config.js';
+import {
+  DIFFICULTIES, GRAVITY, JUMP_VELOCITY, LANE_COUNT, LANE_WIDTH, ROW_GAP,
+  BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE
+} from '../src/config.js';
 import { createTrack, birdDirection, birdAt } from '../src/track.js';
+import { checkTrackPaths, jumpWindow, routeQuota, trackTimeline } from '../src/track-paths.js';
 import { getLevel, flightSpeed, levelDistance, levelStars } from '../src/levels.js';
 import { coinPickupFraction } from '../src/coins.js';
 import { LEVEL_ROUTE, projectMapPoint } from '../src/level-map.js';
@@ -72,9 +76,73 @@ test('bird travels one lane between takeoff and the exact row crossing', () => {
   assert.equal(birdDirection(2, 0, () => 0.8), 1);
   for (const direction of [-1, 1]) {
     cell.flightDirection = direction;
-    assert.equal(birdAt(cell, ROW_GAP * 2).x, 0);
-    assert.equal(birdAt(cell, ROW_GAP).x, direction * LANE_WIDTH / 2);
+    assert.equal(birdAt(cell, BIRD_ATTACK_DISTANCE).x, 0);
+    assert.equal(birdAt(cell, BIRD_ATTACK_DISTANCE / 2).x, direction * LANE_WIDTH / 2);
     assert.equal(birdAt(cell, 0).x, direction * LANE_WIDTH);
+  }
+});
+
+test('track segments limit cloud stacks and connect both a jump route and a ground route', () => {
+  const profiles = [...Object.values(DIFFICULTIES), ...Array.from({ length: 20 }, (_, i) => getLevel(i + 1))];
+  assert.deepEqual(Object.values(DIFFICULTIES).map(routeQuota), [5, 4, 3, 2, 1]);
+  for (const profile of profiles) {
+    for (const seed of [7, 29, 271]) {
+      const track = createTrack(profile, seededRandom(seed), profile.number ? profile : null);
+      const segments = [];
+      const cloudRuns = Array(LANE_COUNT).fill(0);
+      let lastIndex = -1;
+      for (let distance = 0; distance < (profile.finish ?? 1900); distance += ROW_GAP * 3) {
+        for (const row of track.advance(distance)) {
+          if (row.index <= lastIndex) continue;
+          lastIndex = row.index;
+          if (row.segmentStart) segments.push([]);
+          segments.at(-1).push(row);
+          assert.ok(row.cells.filter(Boolean).length <= 4);
+          row.cells.forEach((cell, lane) => {
+            cloudRuns[lane] = cell && cell.type !== 'bird' ? cloudRuns[lane] + 1 : 0;
+            assert.ok(cloudRuns[lane] <= 2, `cloud stack on lane ${lane}, row ${row.index}`);
+          });
+        }
+      }
+
+      let entryLane = 2;
+      for (const segment of segments) {
+        const timeline = trackTimeline(profile, segment[0].wz, segment.length);
+        const exitLane = segment.at(-1).safeLane;
+        const proof = checkTrackPaths(segment, timeline, entryLane, exitLane, routeQuota(profile));
+        assert.equal(proof.count, routeQuota(profile));
+        assert.ok(proof.ground && proof.jumped);
+        const hasIsolatedJump = segment.some((row, i) => {
+          const span = jumpWindow(timeline, i);
+          if (!span) return false;
+          return row.cells.some((cell, lane) => cell && cell.type !== 'bird' && Math.abs(lane - row.safeLane) === 1 &&
+            segment.slice(span.first, span.last + 1).every(other =>
+              other.safeLane === row.safeLane && (other === row || !other.cells[lane]) &&
+              !other.cells.some(candidate => candidate?.type === 'bird')));
+        });
+        assert.ok(hasIsolatedJump, 'expected a jumpable cloud with space to switch lanes after landing');
+        entryLane = exitLane;
+      }
+    }
+  }
+});
+
+test('birds fade in above and ahead of the track and finish entering before the attack', () => {
+  for (const seed of [0.2, 0.8]) {
+    const cell = { lane: 2, seed };
+    const start = birdAt(cell, BIRD_ENTRY_DISTANCE);
+    const middle = birdAt(cell, BIRD_ENTRY_DISTANCE - ROW_GAP * 4);
+    const settled = birdAt(cell, BIRD_ATTACK_DISTANCE + ROW_GAP);
+    assert.equal(start.alpha, 0);
+    assert.ok(middle.alpha > 0);
+    assert.equal(Math.sign(middle.x), seed < 0.5 ? -1 : 1);
+    assert.ok(Math.abs(start.x) > Math.abs(middle.x) && Math.abs(middle.x) > 0);
+    assert.ok(start.y > middle.y && middle.y > settled.y);
+    assert.ok(middle.z > BIRD_ENTRY_DISTANCE - ROW_GAP * 4);
+    assert.equal(settled.x, 0);
+    assert.equal(settled.alpha, 1);
+    assert.equal(settled.y, 0);
+    assert.notEqual(birdAt(cell, BIRD_ATTACK_DISTANCE, 1).age, birdAt(cell, BIRD_ATTACK_DISTANCE, 2).age);
   }
 });
 
