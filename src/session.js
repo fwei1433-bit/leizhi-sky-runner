@@ -74,6 +74,7 @@ export function createSession() {
     lastHudSync: 0,
     repairHealPulse: 0,
     skyClouds: [],
+    cloudBanks: [],
     lastT: performance.now()
   };
 }

@@ -315,15 +315,18 @@ function startCrash(reason) {
   game.hp = 0;
   game.repairTimer = 0;
   game.invuln = 999;
-  const p = getPlayerScreen();
-  const ground = project(game.player.x, 0, 0);
+  const impact = camera.crashLanding();
   game.crash = {
     t: 0,
     reason: reason || '飞鱼号撞上了障碍。',
-    startX: p.x,
-    startY: p.y,
-    impactX: clamp(p.x + game.player.bank * game.W * 0.28, game.W * 0.08, game.W * 0.92),
-    impactY: clamp(ground.y + game.H * 0.085, game.H * 0.6, game.H * 0.88),
+    startX: game.player.x,
+    startY: game.player.y + 0.56,
+    startZ: game.distance,
+    impactX: impact.x,
+    impactY: impact.y,
+    impactZ: impact.z,
+    horizonShift: game.viewHorizon - camera.landView().horizon,
+    offsetX: game.viewOffsetX,
     exploded: false,
     smokeAccum: 0
   };
@@ -763,20 +766,19 @@ function updateCrash(dt) {
   if (!game.crash) return;
   game.crash.t += dt;
   game.rotorSpeed = damp(game.rotorSpeed, 0, 2.4, dt);
-  game.speed = damp(game.speed, 2.8, 2.4, dt);
-  game.distance += game.speed * dt;
-  game.rows = game.track.advance(game.distance);
+  game.speed = 0;
 
   if (!game.crash.exploded && game.crash.t >= CRASH_DIVE_TIME) {
     game.crash.exploded = true;
-    createExplosion(game.crash.impactX, game.crash.impactY);
+    const impact = camera.crashView(true);
+    createExplosion(impact.x, impact.y);
     game.flash = 1.15;
     game.flashColor = '255,164,94';
     game.shake = 29;
     sound.explode();
   }
 
-  if (game.crash.t > 3.2) {
+  if (game.crash.t > CRASH_DIVE_TIME + 1.9) {
     finishGameOver();
   }
 }

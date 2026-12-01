@@ -1,4 +1,5 @@
-import { LANE_CENTERS, CAM_DIST, PITCH, RENDER_Z, ROW_GAP, STATE, TAKEOFF_HEIGHT } from './config.js';
+import { LANE_CENTERS, TRACK_HALF, CAM_DIST, PITCH, RENDER_Z, ROW_GAP, STATE, TAKEOFF_HEIGHT, CRASH_DIVE_TIME } from './config.js';
+import { GROUND } from './geography.js';
 import { clamp, lerp } from './math.js';
 
 export function createCamera(game, canvas, ctx) {
@@ -13,7 +14,8 @@ export function createCamera(game, canvas, ctx) {
   let horizon = 0;
 
   function setClimb(climb) {
-    height = game.cameraY - (TAKEOFF_HEIGHT + 2.8) * (1 - climb);
+    const follow = climb ** 1.34;
+    height = game.cameraY - (TAKEOFF_HEIGHT + 3.5) * (1 - follow);
     pitch = lerp(padPitch, PITCH, climb);
     cameraDistance = lerp(CAM_DIST * 0.92, CAM_DIST, climb);
     cosPitch = Math.cos(pitch);
@@ -82,15 +84,47 @@ export function createCamera(game, canvas, ctx) {
     return point;
   }
 
+  function groundHeight(x, worldZ) {
+    return game.geography?.terrain(x, worldZ) ?? GROUND;
+  }
+
   function launchOffset() {
-    if (game.state === STATE.READY) return -TAKEOFF_HEIGHT;
-    if (game.state === STATE.TAKEOFF) return -TAKEOFF_HEIGHT * (1 - game.intro.climb);
+    if (game.state === STATE.READY) return groundHeight(0, 0);
+    if (game.state === STATE.TAKEOFF) return groundHeight(0, 0) * (1 - game.intro.climb);
     return 0;
+  }
+
+  function crashLanding() {
+    const x = clamp(game.player.x + game.player.bank * 4, -TRACK_HALF, TRACK_HALF);
+    const start = getPlayerScreen();
+    const targetY = Math.min(game.H * 0.83, start.y + game.H * 0.20);
+    let depth = 6;
+    let y = groundHeight(x, game.distance + depth);
+    // Push the landing point forward until the fixed camera can see it.
+    while (depth < 65 && project(x, y, depth).y > targetY) {
+      depth += 1;
+      y = groundHeight(x, game.distance + depth);
+    }
+    return { x, y, z: game.distance + depth };
+  }
+
+  function crashView(impact = false) {
+    const crash = game.crash;
+    const t = impact ? 1 : clamp(crash.t / CRASH_DIVE_TIME, 0, 1);
+    const progress = t ** 1.63;
+    const x = lerp(crash.startX, crash.impactX, progress) + Math.sin(Math.PI * t) * 0.38;
+    const z = lerp(crash.startZ, crash.impactZ, progress);
+    const y = lerp(crash.startY, crash.impactY + (impact ? 0 : 0.32), progress);
+    return project(x, y, z - game.distance);
   }
 
   function obstacleBand(z) {
     return project(0, 0, z).y - project(0, 0, z + ROW_GAP).y;
   }
 
-  return { resize, project, fogAlpha, getPlayerScreen, laneCenter, obstacleBand, setClimb, launchOffset };
+  function landView() {
+    return { height, distance: cameraDistance, cos: cosPitch, sin: sinPitch, horizon };
+  }
+
+  return { resize, project, landView, groundHeight, crashLanding, crashView, fogAlpha, getPlayerScreen, laneCenter, obstacleBand, setClimb, launchOffset };
 }

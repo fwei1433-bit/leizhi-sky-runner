@@ -1,5 +1,5 @@
-import { LANE_COUNT, STATE, CRASH_DIVE_TIME } from './config.js';
-import { TAU, clamp, lerp, rand, pick, easeOutCubic, easeInCubic } from './math.js';
+import { LANE_COUNT, STATE } from './config.js';
+import { TAU, clamp, lerp, rand, pick, easeOutCubic } from './math.js';
 
 export function createEffects(game, camera) {
   const { getPlayerScreen, laneCenter, project } = camera;
@@ -372,9 +372,7 @@ export function createEffects(game, camera) {
 
     if (game.state === STATE.CRASHING && game.crash && !game.crash.exploded) {
       game.crash.smokeAccum += dt;
-      const dive = easeInCubic(clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1));
-      const px = lerp(game.crash.startX, game.crash.impactX, dive);
-      const py = lerp(game.crash.startY, game.crash.impactY, dive);
+      const { x: px, y: py } = camera.crashView();
       while (game.crash.smokeAccum > 0.035) {
         game.crash.smokeAccum -= 0.035;
         addParticle({
@@ -385,7 +383,7 @@ export function createEffects(game, camera) {
           life: rand(0.5, 1.1),
           maxLife: 1.1,
           size: rand(7, 18),
-          color: Math.random() < 0.35 ? '255,124,76' : '35,40,49',
+          color: Math.random() < 0.18 ? '194,109,78' : '46,42,53',
           type: Math.random() < 0.28 ? 'spark' : 'smoke',
           drag: 1.6,
           alpha: 0.8
