@@ -3815,6 +3815,9 @@ function createScene(game, ctx, camera) {
       if (!terrain?.render(ctx)) drawFallbackLand(ctx, game, project);
       ctx.restore();
     }
+    const mountainOpacity = (1 - groundOpacity) * (1 - storm);
+    if (mountainOpacity > 0.01) drawSunnyMountains(mountainOpacity);
+
     const cover = clamp(climb * 1.42, 0, 1) * Math.max(storm, descent);
     if (cover <= 0.01) return;
 
@@ -3861,6 +3864,48 @@ function createScene(game, ctx, camera) {
       ctx.fillRect(-size, -size, size * 2, size * 2);
       ctx.restore();
     }
+  }
+
+  function drawSunnyMountains(opacity) {
+    const width = Math.max(1, Math.round(game.W * 0.65));
+    const height = Math.max(1, Math.round(game.H * 0.65));
+    if (mistCanvas.width !== width || mistCanvas.height !== height) {
+      mistCanvas.width = width;
+      mistCanvas.height = height;
+    }
+
+    const layer = mistContext;
+    layer.setTransform(width / game.W, 0, 0, height / game.H, 0, 0);
+    layer.clearRect(0, 0, game.W, game.H);
+    if (!terrain?.render(layer)) drawFallbackLand(layer, game, project);
+    layer.save();
+    layer.globalCompositeOperation = 'destination-in';
+
+    // Reveal the ranges at the edges and leave the flight corridor open.
+    const sides = layer.createLinearGradient(0, 0, game.W, 0);
+    sides.addColorStop(0, '#fff');
+    sides.addColorStop(0.16, 'rgba(255,255,255,.92)');
+    sides.addColorStop(0.38, 'rgba(255,255,255,0)');
+    sides.addColorStop(0.62, 'rgba(255,255,255,0)');
+    sides.addColorStop(0.84, 'rgba(255,255,255,.92)');
+    sides.addColorStop(1, '#fff');
+    layer.fillStyle = sides;
+    layer.fillRect(0, 0, game.W, game.H);
+
+    const foot = layer.createLinearGradient(0, game.viewHorizon - game.H * 0.11,
+      0, game.viewHorizon + game.H * 0.42);
+    foot.addColorStop(0, '#fff');
+    foot.addColorStop(0.32, 'rgba(255,255,255,.94)');
+    foot.addColorStop(0.65, 'rgba(255,255,255,.3)');
+    foot.addColorStop(1, 'rgba(255,255,255,0)');
+    layer.fillStyle = foot;
+    layer.fillRect(0, 0, game.W, game.H);
+    layer.restore();
+
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.drawImage(mistCanvas, 0, 0, game.W, game.H);
+    ctx.restore();
   }
 
   function paintMist(cover, clearing, opening, strength) {
