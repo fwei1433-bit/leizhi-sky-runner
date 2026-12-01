@@ -32,39 +32,69 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
   }
 
   // Tail boom, stabilizer and tail rotor.
-  const tail = ctx.createLinearGradient(-10, 20, 12, 61);
-  tail.addColorStop(0, '#d9d9cb');
-  tail.addColorStop(1, '#444b48');
+  const tail = ctx.createLinearGradient(-10, 0, 10, 0);
+  tail.addColorStop(0, '#656c68');
+  tail.addColorStop(0.38, '#dddcd1');
+  tail.addColorStop(0.61, '#949992');
+  tail.addColorStop(1, '#343d3f');
   ctx.fillStyle = tail;
   ctx.beginPath();
-  ctx.moveTo(-11, 13);
-  ctx.lineTo(11, 13);
-  ctx.lineTo(5, 63);
-  ctx.lineTo(-3, 66);
+  ctx.moveTo(-12, 17);
+  ctx.quadraticCurveTo(-8, 41, -3, 65);
+  ctx.lineTo(4, 66);
+  ctx.quadraticCurveTo(7, 43, 12, 17);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = '#777d76';
+
+  // Horizontal stabilizer, elevator seam and vertical fin.
+  ctx.fillStyle = '#a5aca4';
   ctx.beginPath();
-  ctx.moveTo(-22, 43);
-  ctx.lineTo(-7, 40);
-  ctx.lineTo(21, 47);
-  ctx.lineTo(16, 51);
-  ctx.lineTo(-19, 49);
+  ctx.moveTo(-24, 46);
+  ctx.lineTo(-10, 39);
+  ctx.lineTo(9, 40);
+  ctx.lineTo(24, 47);
+  ctx.lineTo(19, 51);
+  ctx.lineTo(-19, 50);
   ctx.closePath();
   ctx.fill();
-  ctx.save();
-  ctx.translate(8, 59);
-  ctx.scale(0.53, 1);
-  ctx.rotate(rotorAngle * 2.8);
-  ctx.strokeStyle = '#dcecf0';
-  ctx.lineWidth = 2.8;
+  ctx.strokeStyle = '#515a55';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(-11, 0);
-  ctx.lineTo(11, 0);
-  ctx.moveTo(0, -11);
-  ctx.lineTo(0, 11);
+  ctx.moveTo(-21, 48);
+  ctx.lineTo(20, 49);
   ctx.stroke();
+
+  ctx.fillStyle = '#a13c2e';
+  ctx.beginPath();
+  ctx.moveTo(-2, 65);
+  ctx.lineTo(5, 46);
+  ctx.lineTo(12, 49);
+  ctx.lineTo(9, 63);
+  ctx.lineTo(4, 70);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#e2a283';
+  ctx.beginPath();
+  ctx.moveTo(5, 47);
+  ctx.lineTo(1, 59);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(9, 57);
+  ctx.scale(0.46, 1);
+  ctx.rotate(rotorAngle * 2.8);
+  ctx.fillStyle = '#495154';
+  for (let blade = 0; blade < 4; blade++) {
+    ctx.rotate(TAU / 4);
+    ctx.fillRect(1, -1.2, 10, 2.4);
+    ctx.fillStyle = '#e4c887';
+    ctx.fillRect(9, -1.2, 2, 2.4);
+    ctx.fillStyle = '#495154';
+  }
   ctx.restore();
+  ctx.fillStyle = '#d7d8cc';
+  ctx.beginPath();
+  ctx.arc(9, 57, 1.75, 0, TAU);
+  ctx.fill();
 
   // Fuselage and a wraparound windshield.
   const shell = ctx.createLinearGradient(-24, -30, 21, 32);
@@ -128,7 +158,23 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
   ctx.quadraticCurveTo(0, -16, 19, -9);
   ctx.bezierCurveTo(18, -23, 12, -34, 0, -34);
   ctx.fill();
-  ctx.strokeStyle = '#839397';
+  ctx.save();
+  ctx.clip();
+  // Seats and glare have separate layers so the cockpit retains depth.
+  ctx.fillStyle = 'rgba(14,25,31,.72)';
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(side * 7, -18, 4.3, 6.6, side * 0.09, 0, TAU);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(207,225,226,.34)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-21, -20);
+  ctx.quadraticCurveTo(-7, -32, 18, -27);
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = '#485458';
   ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.moveTo(0, -33);
@@ -142,8 +188,16 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
   ctx.fillStyle = '#3a4354';
   for (const side of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(side * 10, 16, 3, 5, -side * 0.21, 0, TAU);
+    ctx.ellipse(side * 10, 16, 3.25, 5, -side * 0.21, 0, TAU);
     ctx.fill();
+    ctx.strokeStyle = '#afb2a8';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = '#20282c';
+    ctx.beginPath();
+    ctx.ellipse(side * 10, 16.5, 1.8, 3.2, -side * 0.21, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#3a4354';
   }
   ctx.fillStyle = '#e2ded0';
   ctx.font = 'bold 9px monospace';
@@ -175,7 +229,7 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
   ctx.fill();
 
   ctx.save();
-  ctx.translate(0, -3);
+  ctx.translate(0, -8);
   ctx.scale(1, 0.49);
   const blur = clamp(rotorSpeed / 37, 0, 1);
   if (blur > 0.05) {
@@ -199,6 +253,10 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
     ctx.lineTo(6, 3);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = '#a3aaa3';
+    ctx.fillRect(2, -2.1, 13, 4.2);
+    ctx.fillStyle = '#555e5c';
+    ctx.fillRect(9, -2.6, 4, 5.2);
     ctx.strokeStyle = '#f5ce85';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -207,15 +265,15 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
     ctx.stroke();
   }
   ctx.restore();
-  ctx.strokeStyle = '#3c4240';
-  ctx.lineWidth = 2;
+  ctx.fillStyle = '#363e3e';
+  ctx.fillRect(-2.4, -9, 4.8, 8);
+  ctx.fillStyle = '#b5bbb1';
   ctx.beginPath();
-  ctx.moveTo(-4, -3);
-  ctx.lineTo(4, -3);
-  ctx.stroke();
-  ctx.fillStyle = '#a7ada6';
+  ctx.ellipse(0, -8.5, 5.1, 3.2, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#707b78';
   ctx.beginPath();
-  ctx.arc(0, -3, 4.2, 0, TAU);
+  ctx.arc(0, -9.1, 2.1, 0, TAU);
   ctx.fill();
   ctx.restore();
 }

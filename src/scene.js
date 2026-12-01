@@ -1016,7 +1016,7 @@ export function createScene(game, ctx, camera) {
     ctx.save();
     ctx.translate(p.x + rand(-hitShake, hitShake), p.y + bob + rand(-hitShake, hitShake));
     ctx.rotate(game.player.bank + Math.sin(game.worldTime * 5.5) * 0.006);
-    const scaleUp = unit / 120;
+    const scaleUp = unit / 104;
     const takeoff = game.state === STATE.TAKEOFF ? Math.sin(Math.PI * game.intro.climb) : 0;
     ctx.scale(scaleUp * (1 - 0.09 * takeoff), scaleUp * (1 + 0.21 * takeoff));
 

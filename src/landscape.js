@@ -41,15 +41,64 @@ export function createLandscape(ctx, game, project) {
           y: base - game.H * (0.018 + range * 0.105) * (0.58 + sample(cell, layer) * 0.42)
         });
       }
-      polygon(['#a4afb0', '#83969a', '#667f7d'][layer], [
-        ...ridge, { x: game.W + step, y: base }, { x: -step * 3, y: base }
-      ]);
-      for (let i = 1; i < ridge.length - 1; i += 2) {
-        const peak = ridge[i];
-        polygon(['#b7bdb7', '#a0a9a1', '#83978a'][layer], [
-          ridge[i - 1], peak, { x: peak.x + step * 0.32, y: base },
-          { x: peak.x - step, y: base }
-        ]);
+      const mist = ctx.createLinearGradient(0, base - game.H * 0.12, 0, base);
+      mist.addColorStop(0, ['#909fa6', '#7e9298', '#627978'][layer]);
+      mist.addColorStop(1, ['#bac4c2', '#a8b5ad', '#98a99b'][layer]);
+      ctx.fillStyle = mist;
+      ctx.beginPath();
+      ctx.moveTo(ridge[0].x, ridge[0].y);
+      for (let i = 1; i < ridge.length - 1; i++) {
+        const point = ridge[i], next = ridge[i + 1];
+        ctx.quadraticCurveTo(point.x, point.y, (point.x + next.x) / 2, (point.y + next.y) / 2);
+      }
+      ctx.lineTo(ridge[ridge.length - 1].x, base);
+      ctx.lineTo(ridge[0].x, base);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  function drawSlope(at, front, back, ix, iz, near) {
+    const divisions = near ? 8 : 4;
+    const length = PATCH;
+    const start = back - length;
+    const amplitude = 4 + sample(ix, iz, 12) * 6;
+    const crest = 0.28 + sample(ix, iz, 11) * 0.4;
+    const heightAt = (u, v) => {
+      const envelope = Math.sin(Math.PI * u) ** 1.2 * Math.sin(Math.PI * v) ** 1.15;
+      const ridge = Math.exp(-((u - crest + (v - 0.5) * 0.38) ** 2) / 0.075);
+      return envelope * amplitude * (0.32 + ridge * 0.68);
+    };
+
+    const mesh = Array.from({ length: divisions + 1 }, (_, z) =>
+      Array.from({ length: divisions + 1 }, (_, x) => {
+        const u = x / divisions;
+        const v = z / divisions;
+        const height = heightAt(u, v);
+        return { point: at(u * PATCH, start + v * length, height), height };
+      })
+    );
+
+    for (let z = divisions - 1; z >= 0; z--) {
+      if (start + z * length / divisions < front - 0.001) break;
+      for (let x = 0; x < divisions; x++) {
+        const a = mesh[z][x], b = mesh[z][x + 1];
+        const c = mesh[z + 1][x + 1], d = mesh[z + 1][x];
+        const slope = (a.height + d.height - b.height - c.height) / (PATCH / divisions);
+        const elevation = (a.height + b.height + c.height + d.height) / 4;
+        const grain = sample(ix * 8 + x, iz * 8 + z, 13);
+        const light = clamp(26 + slope * 9 + grain * 4, 19, 45);
+        const rock = elevation > amplitude * 0.64;
+        polygon(rock ? `hsl(44 9% ${light + 9}%)` : `hsl(98 17% ${light}%)`,
+          [a.point, b.point, c.point, d.point]);
+        if (!rock && near && grain > 0.79) {
+          const tree = at((x + 0.4) * PATCH / divisions, start + (z + 0.55) * length / divisions,
+            heightAt((x + 0.4) / divisions, (z + 0.55) / divisions));
+          ctx.fillStyle = '#374738';
+          ctx.beginPath();
+          ctx.ellipse(tree.x, tree.y - tree.s * 0.16, tree.s * 0.24, tree.s * 0.23, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
   }
@@ -91,22 +140,47 @@ export function createLandscape(ctx, game, project) {
             const c = at(x + w, z - 3, h), d = at(x, z - 3, h);
             polygon('#555e59', [b, c, at(x + w, z - 3), at(x + w, z)]);
             polygon('#c5bb9e', [c, d, at(x, z - 3), at(x + w, z - 3)]);
-            polygon(ROOFS[(variant + i) % ROOFS.length], [a, b, c, d]);
-            polygon('#4b5658', [
-              at(x + 0.4, z - 3, h * 0.7), at(x + w - 0.4, z - 3, h * 0.7),
-              at(x + w - 0.4, z - 3, h * 0.49), at(x + 0.4, z - 3, h * 0.49)
-            ]);
+            const roof = ROOFS[(variant + i) % ROOFS.length];
+            const gable = sample(ix, iz, i + 60) > 0.46;
+            if (gable) {
+              const ridgeBack = at(x + w * 0.5, z, h + 0.66);
+              const ridgeFront = at(x + w * 0.5, z - 3, h + 0.66);
+              polygon(roof, [a, ridgeBack, ridgeFront, d]);
+              polygon('#696861', [ridgeBack, b, c, ridgeFront]);
+              polygon('#a49982', [d, ridgeFront, c]);
+            } else {
+              polygon(roof, [a, b, c, d]);
+              if (back < 115) {
+                const vent = at(x + w * 0.35, z - 1.4, h);
+                ctx.fillStyle = '#d0c8b7';
+                ctx.fillRect(vent.x, vent.y, vent.s * 0.46, vent.s * 0.28);
+              }
+            }
+            if (back < 135) {
+              const floors = h > 2.1 ? 2 : 1;
+              for (let floor = 0; floor < floors; floor++) {
+                for (let bay = 0; bay < 3; bay++) {
+                  const wx = x + w * (0.14 + bay * 0.28);
+                  const wy = h * (0.29 + floor * 0.36);
+                  polygon('#4d5a5c', [at(wx, z - 3, wy), at(wx + w * 0.13, z - 3, wy),
+                    at(wx + w * 0.13, z - 3, wy + h * 0.17), at(wx, z - 3, wy + h * 0.17)]);
+                }
+              }
+            }
           }
         } else if (region < 0.49) {
-          const summit = at(7 + sample(ix, iz, 11) * 12, back - 9, 3 + sample(ix, iz, 12) * 5);
-          polygon('#78836a', [at(1, front), summit, at(6, back)]);
-          polygon('#435747', [summit, at(24, back - 3), at(23, front)]);
-          polygon('#657457', [summit, at(23, front), at(1, front)]);
+          drawSlope(at, front, back, ix, iz, back < 105);
         } else {
-          for (let x = 2; x < 25; x += 3) {
-            polygon(variant % 2 ? '#777549' : '#515f40', [
-              at(x, front), at(x + 0.75, front), at(x + 0.75, back - 1), at(x, back - 1)
-            ]);
+          const crosswise = variant % 2 === 0;
+          for (let furrow = 1; furrow < 15; furrow++) {
+            const x = furrow * 1.62;
+            const z = front + (back - front) * furrow / 15;
+            const color = furrow % 3 === 0 ? 'rgba(32,40,24,.18)' : 'rgba(30,36,20,.1)';
+            if (crosswise) {
+              polygon(color, [at(0.8, z), at(25.2, z), at(25.2, z + 0.28), at(0.8, z + 0.28)]);
+            } else {
+              polygon(color, [at(x, front), at(x + 0.32, front), at(x + 0.32, back - 0.4), at(x, back - 0.4)]);
+            }
           }
           const margin = variant % 2 ? 0.55 : 0.9;
           polygon('#9b906d', [at(0, back - margin), at(26, back - margin), at(26, back), at(0, back)]);
