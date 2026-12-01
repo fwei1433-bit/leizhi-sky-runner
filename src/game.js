@@ -39,10 +39,10 @@ const { buildBackground, render } = createScene(game, ctx, camera);
 
 function resize() {
   camera.resize();
-  buildBackground();
 }
 
 function resetWorld() {
+  buildBackground();
   game.distance = 0;
   game.prevDistance = 0;
   game.speed = game.diff.baseSpeed;
@@ -185,6 +185,7 @@ function selectLevel(number) {
 }
 
 function returnToMenu() {
+  sound.pauseMusic(true);
   game.state = STATE.READY;
   game.level = null;
   game.diff = DIFFICULTIES[game.difficultyKey];
@@ -199,7 +200,7 @@ function returnToMenu() {
 }
 
 function beginRun() {
-  sound.init();
+  sound.playMusic(true);
   sound.start();
   game.level = game.mode === 'levels' ? getLevel(game.selectedLevel) : null;
   game.diff = game.level ?? DIFFICULTIES[game.difficultyKey];
@@ -219,6 +220,7 @@ function beginRun() {
 function pauseGame() {
   if (game.state !== STATE.PLAYING) return;
   game.state = STATE.PAUSED;
+  sound.pauseMusic();
   dom.pauseScreen.classList.remove('hidden');
   document.body.classList.remove('is-playing');
 }
@@ -226,6 +228,7 @@ function pauseGame() {
 function resumeGame() {
   if (game.state !== STATE.PAUSED) return;
   game.state = STATE.PLAYING;
+  sound.playMusic();
   document.body.classList.add('is-playing');
   dom.pauseScreen.classList.add('hidden');
   game.lastT = performance.now();
@@ -241,6 +244,7 @@ function updateStartBest() {
 function finishGameOver(cleared = false) {
   if (game.state === STATE.OVER) return;
   game.state = STATE.OVER;
+  sound.pauseMusic(true);
   game.runScore = Math.floor(game.distance * 0.72);
   const level = game.level;
   const stars = cleared ? levelStars(game.coinsCollected, level.coins) : 0;
@@ -281,9 +285,11 @@ function damageHalf(reason, sourceCell) {
   game.flashColor = sourceCell === 'lightning' ? '139,112,255' : '255,115,102';
   game.player.hitKick = 1;
   spawnDamageBurst(sourceCell === 'lightning' ? '#c9b3ff' : '#ffb28e');
-  sound.hit();
+  const cloud = sourceCell?.type === 'low' || sourceCell?.type === 'tall';
+  if (cloud) sound.cloudHit();
+  else sound.hit();
   if (game.hp <= 0) {
-    startCrash(reason);
+    startCrash(reason, cloud);
     return true;
   }
   game.repairTimer = sourceCell === 'lightning' ? 6.2 : RECOVERY_TIME;
@@ -293,7 +299,7 @@ function damageHalf(reason, sourceCell) {
   return true;
 }
 
-function fatalCollision(reason) {
+function fatalCloudCollision(reason) {
   if (game.state !== STATE.PLAYING) return;
   if (game.hp > 0) {
     game.hp = 0;
@@ -304,10 +310,11 @@ function fatalCollision(reason) {
     game.flashColor = '255,132,91';
     updateHud(true);
   }
-  startCrash(reason);
+  sound.cloudHit();
+  startCrash(reason, true);
 }
 
-function startCrash(reason) {
+function startCrash(reason, cloud = false) {
   if (game.state === STATE.CRASHING || game.state === STATE.OVER) return;
   game.state = STATE.CRASHING;
   game.coinFlights.length = 0;
@@ -315,21 +322,24 @@ function startCrash(reason) {
   game.hp = 0;
   game.repairTimer = 0;
   game.invuln = 999;
-  const p = getPlayerScreen();
-  const ground = project(game.player.x, 0, 0);
+  const impact = camera.crashLanding();
   game.crash = {
     t: 0,
     reason: reason || '飞鱼号撞上了障碍。',
-    startX: p.x,
-    startY: p.y,
-    impactX: clamp(p.x + game.player.bank * game.W * 0.28, game.W * 0.08, game.W * 0.92),
-    impactY: clamp(ground.y + game.H * 0.085, game.H * 0.6, game.H * 0.88),
+    startX: game.player.x,
+    startY: game.player.y + 0.56,
+    startZ: game.distance,
+    impactX: impact.x,
+    impactY: impact.y,
+    impactZ: impact.z,
+    horizonShift: game.viewHorizon - camera.landView().horizon,
+    offsetX: game.viewOffsetX,
     exploded: false,
     smokeAccum: 0
   };
   dom.vignette.classList.remove('danger');
   document.body.classList.remove('is-playing');
-  sound.hit();
+  if (!cloud) sound.hit();
   updateHud();
 }
 
@@ -596,7 +606,7 @@ function checkRowCollisions(previousX, previousY) {
       const reason = isBird ? '与海鸟相撞' : high ? '撞上高云' : '擦过低云';
       if (game.invuln > 0 || absorbWithShield(cell)) continue;
       if (high && game.diff.fatalTallCloud) {
-        fatalCollision(reason);
+        fatalCloudCollision(reason);
         return;
       }
       if (damageHalf(reason, cell) && isBird) {
@@ -763,20 +773,19 @@ function updateCrash(dt) {
   if (!game.crash) return;
   game.crash.t += dt;
   game.rotorSpeed = damp(game.rotorSpeed, 0, 2.4, dt);
-  game.speed = damp(game.speed, 2.8, 2.4, dt);
-  game.distance += game.speed * dt;
-  game.rows = game.track.advance(game.distance);
+  game.speed = 0;
 
   if (!game.crash.exploded && game.crash.t >= CRASH_DIVE_TIME) {
     game.crash.exploded = true;
-    createExplosion(game.crash.impactX, game.crash.impactY);
+    const impact = camera.crashView(true);
+    createExplosion(impact.x, impact.y);
     game.flash = 1.15;
     game.flashColor = '255,164,94';
     game.shake = 29;
     sound.explode();
   }
 
-  if (game.crash.t > 3.2) {
+  if (game.crash.t > CRASH_DIVE_TIME + 1.9) {
     finishGameOver();
   }
 }

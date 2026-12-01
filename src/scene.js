@@ -1,18 +1,27 @@
-import { LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, STATE } from './config.js';
-import { TAU, clamp, lerp, rand, easeOutCubic, easeInCubic, easeInOutCubic } from './math.js';
+import { createLandRenderer } from './land-renderer.js';
+import { drawFallbackLand } from './landscape.js';
+import { createGeography } from './geography.js';
+import { LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, CRASH_DIVE_TIME, STATE } from './config.js';
+import { TAU, clamp, lerp, rand, easeOutCubic, easeInOutCubic } from './math.js';
 
 import { drawHelicopter } from './helicopter.js';
 import { birdAt } from './track.js';
 import { fieldStatus } from './lightning.js';
 
 export function createScene(game, ctx, camera) {
-  const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset } = camera;
-  const weatherColor = (clear, dark) => {
+  const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
+  const terrain = createLandRenderer(game, camera);
+  const mistCanvas = document.createElement('canvas');
+  const mistContext = mistCanvas.getContext('2d');
+  const weatherColor = (clear, dark, alpha) => {
     const amount = game.weather?.blend ?? 0;
-    return 'rgb(' + clear.map((channel, i) => Math.round(lerp(channel, dark[i], amount))).join(',') + ')';
+    const channels = clear.map((channel, i) => Math.round(lerp(channel, dark[i], amount))).join(',');
+    return alpha === undefined ? 'rgb(' + channels + ')' : 'rgba(' + channels + ',' + alpha + ')';
   };
 
   function buildBackground() {
+    game.geography = createGeography(Math.floor(Math.random() * 0x80000000));
+    terrain?.reset();
     game.skyClouds.length = 0;
     for (let i = 0; i < 18; i++) {
       game.skyClouds.push({
@@ -96,15 +105,15 @@ export function createScene(game, ctx, camera) {
     ctx.restore();
   }
 
-  function drawSky() {
+  function drawSky(spotlight) {
     const sunX = game.W * 0.76;
     const sunY = Math.max(game.H * 0.07, game.viewHorizon - game.H * 0.085);
     const sky = ctx.createLinearGradient(0, 0, 0, game.H);
-    sky.addColorStop(0, weatherColor([30,112,230], [29,17,61]));
-    sky.addColorStop(0.2, weatherColor([51,143,244], [58,35,101]));
-    sky.addColorStop(0.42, weatherColor([107,196,255], [107,64,147]));
-    sky.addColorStop(0.62, weatherColor([183,234,255], [148,107,179]));
-    sky.addColorStop(0.8, weatherColor([230,249,255], [190,155,206]));
+    sky.addColorStop(0, weatherColor([30,112,230], [21,13,35]));
+    sky.addColorStop(0.2, weatherColor([51,143,244], [43,28,63]));
+    sky.addColorStop(0.42, weatherColor([107,196,255], [66,43,96]));
+    sky.addColorStop(0.62, weatherColor([183,234,255], [83,57,113]));
+    sky.addColorStop(0.8, weatherColor([230,249,255], [94,64,119]));
     sky.addColorStop(1, weatherColor([180,232,255], [106,78,147]));
     ctx.fillStyle = sky;
     ctx.fillRect(-80, -80, game.W + 160, game.H + 160);
@@ -138,14 +147,30 @@ export function createScene(game, ctx, camera) {
       drawDecorativeCloud(x, y, size, sc.a, sc.ph, sc.shade);
     }
 
+    const ground = ctx.createLinearGradient(0, game.viewHorizon, 0, game.H + 60);
+    ground.addColorStop(0, weatherColor([173, 186, 189], [71, 51, 91], 0));
+    ground.addColorStop(0.18, weatherColor([165, 182, 183], [70, 49, 89], 0.84));
+    ground.addColorStop(1, weatherColor([110, 120, 89], [39, 28, 52]));
+    ctx.fillStyle = ground;
+    ctx.fillRect(-60, game.viewHorizon, game.W + 120, game.H + 120);
+    if (!terrain?.render(ctx)) drawFallbackLand(ctx, game, project);
+    const climb = game.state === STATE.TAKEOFF ? game.intro.climb : game.state === STATE.READY ? 0 : 1;
+    const cover = clamp(climb * 1.42, 0, 1);
+    if (cover <= 0.01) return;
+
+    const descent = game.crash ? clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1) : 0;
+    const clearing = spotlight ? spotlight.target : game.crash ? crashView(true) : null;
+    const opening = spotlight ? spotlight.halfWidth * 3.6 : game.H * (0.1 + descent * 0.3);
+    paintMist(cover, clearing, opening, spotlight ? 0.79 : descent * 0.86);
+
     // 地平线云海
     for (const c of game.cloudBanks) {
       const x = c.x * game.W + Math.sin(game.worldTime * 0.12 + c.ph) * 5;
-      const y = game.viewHorizon + c.y * game.H;
+      const y = game.viewHorizon + (0.083 + c.y * 1.6) * game.H;
       const w = c.w * game.W;
       const h = c.h * game.H;
       ctx.save();
-      ctx.globalAlpha = c.a;
+      ctx.globalAlpha = c.a * cover * 0.36;
       const cg = ctx.createLinearGradient(0, y - h, 0, y + h * 2);
       cg.addColorStop(0, weatherColor([255,255,255], [136,118,161]));
       cg.addColorStop(0.5, weatherColor([235,251,255], [70,61,102]));
@@ -160,13 +185,61 @@ export function createScene(game, ctx, camera) {
       ctx.restore();
     }
 
-    // 远处地平线光带
-    const hz = ctx.createLinearGradient(0, game.viewHorizon - 30, 0, game.viewHorizon + 36);
-    hz.addColorStop(0, 'rgba(255,255,255,0)');
-    hz.addColorStop(0.52, 'rgba(255,255,255,.35)');
-    hz.addColorStop(1, 'rgba(111,196,240,0)');
-    ctx.fillStyle = hz;
-    ctx.fillRect(0, game.viewHorizon - 30, game.W, 66);
+    // Offset soft foreground wisps break up the deck and drift over mountain feet.
+    for (let i = 0; i < game.cloudBanks.length; i += 2) {
+      const c = game.cloudBanks[i];
+      const x = c.x * game.W + Math.sin(game.worldTime * 0.086 + c.ph) * game.W * 0.048;
+      const y = game.viewHorizon + (0.23 + c.a * 0.39) * game.H;
+      const size = Math.min(game.W, game.H) * (0.18 + c.w * 0.73);
+      const fade = clearing ? clamp(Math.hypot(x - clearing.x, y - clearing.y) / Math.max(1, opening), 0.07, 1) : 1;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(1, 0.34);
+      const wisp = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+      wisp.addColorStop(0, weatherColor([246, 253, 255], [161, 135, 197], (0.29 + c.a * 0.25) * cover * fade));
+      wisp.addColorStop(1, weatherColor([213, 240, 255], [105, 82, 142], 0));
+      ctx.fillStyle = wisp;
+      ctx.fillRect(-size, -size, size * 2, size * 2);
+      ctx.restore();
+    }
+  }
+
+  function paintMist(cover, clearing, opening, strength) {
+    const buffered = clearing && strength > 0.01;
+    const destination = buffered ? mistContext : ctx;
+    if (buffered) {
+      const width = Math.max(1, Math.round(game.W * 0.65));
+      const height = Math.max(1, Math.round(game.H * 0.65));
+      if (mistCanvas.width !== width || mistCanvas.height !== height) {
+        mistCanvas.width = width;
+        mistCanvas.height = height;
+      }
+      destination.setTransform(width / game.W, 0, 0, height / game.H, 0, 0);
+      destination.clearRect(0, 0, game.W, game.H);
+    }
+
+    destination.save();
+    const top = game.viewHorizon - game.H * 0.057;
+    const fade = destination.createLinearGradient(0, top, 0, top + game.H * 0.79);
+    fade.addColorStop(0, weatherColor([233, 250, 255], [130, 103, 167], 0));
+    fade.addColorStop(0.14, weatherColor([187, 222, 249], [112, 85, 148], 0.56 * cover));
+    fade.addColorStop(0.36, weatherColor([167, 208, 244], [87, 62, 121], 0.94 * cover));
+    fade.addColorStop(0.72, weatherColor([152, 199, 240], [67, 46, 98], 0.99 * cover));
+    fade.addColorStop(1, weatherColor([134, 185, 232], [56, 37, 86], cover));
+    destination.fillStyle = fade;
+    destination.fillRect(-60, top, game.W + 120, game.H + 100);
+
+    if (buffered) {
+      destination.globalCompositeOperation = 'destination-out';
+      const hole = destination.createRadialGradient(clearing.x, clearing.y, 0, clearing.x, clearing.y, opening);
+      hole.addColorStop(0, 'rgba(0,0,0,' + strength + ')');
+      hole.addColorStop(0.38, 'rgba(0,0,0,' + strength * 0.76 + ')');
+      hole.addColorStop(1, 'rgba(0,0,0,0)');
+      destination.fillStyle = hole;
+      destination.fillRect(clearing.x - opening, clearing.y - opening, opening * 2, opening * 2);
+    }
+    destination.restore();
+    if (buffered) ctx.drawImage(mistCanvas, 0, 0, game.W, game.H);
   }
 
   function drawWeatherBolt() {
@@ -234,7 +307,7 @@ export function createScene(game, ctx, camera) {
 
   function drawHelipad(alpha) {
     if (alpha <= 0) return;
-    const height = -TAKEOFF_HEIGHT;
+    const height = groundHeight(0, 0) + 0.045;
     function surface(points, fill, offset = 0) {
       const projected = points.map(([x, z]) => project(x, height + offset, z));
       ctx.beginPath();
@@ -256,8 +329,8 @@ export function createScene(game, ctx, camera) {
       const [bx, bz] = outline[(i + 1) % outline.length];
       const a = project(ax, height, az);
       const b = project(bx, height, bz);
-      const c = project(bx, height - 0.5, bz);
-      const d = project(ax, height - 0.5, az);
+      const c = project(bx, height - 0.12, bz);
+      const d = project(ax, height - 0.12, az);
       ctx.fillStyle = '#163249';
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -389,13 +462,6 @@ export function createScene(game, ctx, camera) {
     }
     ctx.restore();
 
-    // 远处地平线只留一层很淡的云气，不再铺路面。
-    const haze = ctx.createLinearGradient(0, game.viewHorizon - 12, 0, game.viewHorizon + 55);
-    haze.addColorStop(0, 'rgba(255,255,255,.62)');
-    haze.addColorStop(0.55, 'rgba(235,252,255,.12)');
-    haze.addColorStop(1, 'rgba(226,250,255,0)');
-    ctx.fillStyle = haze;
-    ctx.fillRect(0, game.viewHorizon - 12, game.W, 70);
   }
 
   function drawRowObjects() {
@@ -896,23 +962,11 @@ export function createScene(game, ctx, camera) {
     ctx.translate(p.x, p.y - band * 0.50 - b.y * s);
     ctx.scale(b.dir * s, Math.min(s, band * 0.83));
 
-    // 飞行速度线
-    ctx.strokeStyle = 'rgba(185,237,255,.22)';
-    ctx.lineWidth = 0.022;
-    for (let i = 0; i < 3; i++) {
-      const sy = -0.11 + i * 0.1;
-      ctx.beginPath();
-      ctx.moveTo(-0.5, sy);
-      ctx.lineTo(-0.92 - i * 0.08, sy + 0.02);
-      ctx.stroke();
-    }
-
-    // 远侧翅膀
     const lift = 0.23 + wing * 0.64;
     const wingGrad = ctx.createLinearGradient(0, -lift, -0.9, 0.12);
-    wingGrad.addColorStop(0, b.hue ? '#ffe3ba' : '#e9fbff');
-    wingGrad.addColorStop(0.62, b.hue ? '#d99d70' : '#91c7d8');
-    wingGrad.addColorStop(1, b.hue ? '#583f46' : '#223d51');
+    wingGrad.addColorStop(0, b.hue ? '#c9b295' : '#f0eee6');
+    wingGrad.addColorStop(0.62, b.hue ? '#8c755e' : '#a8aba6');
+    wingGrad.addColorStop(1, b.hue ? '#583f46' : '#3c4445');
     ctx.fillStyle = wingGrad;
     ctx.strokeStyle = b.hue ? 'rgba(76,42,44,.5)' : 'rgba(19,40,54,.52)';
     ctx.lineWidth = 0.026;
@@ -939,11 +993,26 @@ export function createScene(game, ctx, camera) {
 
     // 翼尖深色分羽
     ctx.fillStyle = b.hue ? 'rgba(61,36,41,.84)' : 'rgba(25,48,64,.82)';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.translate(0, -0.12 - wing * 0.36);
+      for (let feather = 0; feather < 5; feather++) {
+        const x = 0.49 + feather * 0.056;
+        ctx.beginPath();
+        ctx.moveTo(x, 0.07);
+        ctx.quadraticCurveTo(x + 0.15, -0.02, x + 0.22, -0.065 - feather * 0.01);
+        ctx.quadraticCurveTo(x + 0.18, 0.045, x + 0.02, 0.105);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     ctx.beginPath();
-    ctx.ellipse(-0.8, -0.15 - wing * 0.3, 0.2, 0.055, -0.2, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(0.76, -0.11 - wing * 0.27, 0.19, 0.055, 0.2, 0, TAU);
+    ctx.moveTo(-0.19, 0.035);
+    ctx.lineTo(-0.52, 0.17);
+    ctx.lineTo(-0.48, 0.005);
+    ctx.lineTo(-0.22, -0.035);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(241,254,255,.26)';
@@ -958,13 +1027,13 @@ export function createScene(game, ctx, camera) {
     // 鸟身与头
     const bodyGrad = ctx.createLinearGradient(-0.3, -0.15, 0.45, 0.18);
     if (b.hue) {
-      bodyGrad.addColorStop(0, '#fff0d8');
-      bodyGrad.addColorStop(0.62, '#e5a577');
-      bodyGrad.addColorStop(1, '#87534d');
+      bodyGrad.addColorStop(0, '#dfcdb3');
+      bodyGrad.addColorStop(0.62, '#ab9274');
+      bodyGrad.addColorStop(1, '#655245');
     } else {
-      bodyGrad.addColorStop(0, '#f4feff');
-      bodyGrad.addColorStop(0.6, '#a9d5e0');
-      bodyGrad.addColorStop(1, '#3c6174');
+      bodyGrad.addColorStop(0, '#f7f4e9');
+      bodyGrad.addColorStop(0.6, '#d1d2c9');
+      bodyGrad.addColorStop(1, '#687276');
     }
     ctx.fillStyle = bodyGrad;
     ctx.strokeStyle = b.hue ? 'rgba(91,54,49,.55)' : 'rgba(28,57,73,.55)';
@@ -1010,17 +1079,133 @@ export function createScene(game, ctx, camera) {
     ctx.restore();
   }
 
+  function findSpotlight() {
+    const weather = game.weather;
+    if (!weather?.stormy || game.state !== STATE.PLAYING) return;
+    const blend = weather.blend;
+    if (blend < 0.03) return;
+
+    const player = getPlayerScreen();
+    const altitude = game.player.y + 0.46;
+    const bank = clamp(game.player.bank, -0.6, 0.6);
+    const rayX = bank * 0.21;
+    const rayZ = 0.58;
+    const position = t => {
+      const x = game.player.x + rayX * t;
+      const z = rayZ * t;
+      return { x, z, y: groundHeight(x, game.distance + z) };
+    };
+    let min = 0;
+    let max = 2;
+    while (max < 96 && altitude - max > position(max).y) {
+      min = max;
+      max += 2;
+    }
+    for (let i = 0; i < 8; i++) {
+      const mid = (min + max) / 2;
+      if (altitude - mid > position(mid).y) min = mid;
+      else max = mid;
+    }
+    const hit = position(max);
+    const originX = player.x + bank * player.s * 0.36;
+    const originY = player.y + player.s * 0.22;
+    const target = project(hit.x, hit.y + 0.05, hit.z);
+    const radius = clamp(max * 0.12, 0.65, 4.1);
+    const halfWidth = target.s * radius;
+    if (Math.hypot(target.x - originX, target.y - originY) < 1) return;
+
+    return { originX, originY, target, halfWidth, radius, hit, blend };
+  }
+
+  function drawSpotlight(spotlight) {
+    if (!spotlight) return;
+    const { originX, originY, target, halfWidth, radius, hit, blend } = spotlight;
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = blend;
+    const beam = ctx.createLinearGradient(originX, originY, target.x, target.y);
+    beam.addColorStop(0, 'rgba(255,247,227,.52)');
+    beam.addColorStop(0.35, 'rgba(226,212,255,.19)');
+    beam.addColorStop(1, 'rgba(219,200,254,.11)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(originX - 2, originY);
+    ctx.lineTo(originX + 2, originY);
+    ctx.lineTo(target.x + halfWidth, target.y);
+    ctx.quadraticCurveTo(target.x, target.y + halfWidth * 0.45, target.x - halfWidth, target.y);
+    ctx.closePath();
+    ctx.fill();
+
+    const pool = ctx.createRadialGradient(target.x, target.y, 0, target.x, target.y, halfWidth);
+    pool.addColorStop(0, 'rgba(255,242,217,.74)');
+    pool.addColorStop(0.52, 'rgba(246,228,211,.32)');
+    pool.addColorStop(1, 'rgba(230,217,248,0)');
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const angle = i * TAU / 24;
+      const x = hit.x + Math.cos(angle) * radius;
+      const z = hit.z + Math.sin(angle) * radius * 1.65;
+      const rim = project(x, groundHeight(x, game.distance + z) + 0.06, z);
+      ctx.lineTo(rim.x, rim.y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawStormVeil() {
+    const blend = game.weather?.blend ?? 0;
+    if (blend < 0.01) return;
+    ctx.save();
+    const edge = ctx.createRadialGradient(game.W * 0.5, game.H * 0.53, game.H * 0.1,
+      game.W * 0.5, game.H * 0.53, Math.max(game.W, game.H) * 0.67);
+    edge.addColorStop(0, 'rgba(30,12,50,0)');
+    edge.addColorStop(1, 'rgba(21,8,38,.52)');
+    ctx.globalAlpha = blend;
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, game.W, game.H);
+    ctx.strokeStyle = 'rgba(213,190,253,.16)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < 88; i++) {
+      const drift = game.worldTime * (400 + i % 9 * 32);
+      const x = ((i * 179.137 + drift * 0.23) % (game.W + 52)) - 26;
+      const y = (i * 99.312 + drift) % (game.H + 28) - 14;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 4 + i % 3, y + 13 + i % 6);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawPlayer() {
     if (game.state === STATE.OVER) return;
     if (game.state === STATE.CRASHING && game.crash && game.crash.exploded) return;
 
+    if (game.state === STATE.CRASHING && game.crash) {
+      const t = clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1);
+      const dive = crashView();
+      const scale = dive.s * 1.3 / 104;
+      ctx.save();
+      ctx.translate(dive.x, dive.y);
+      ctx.rotate(Math.sin(t * 10) * 0.22 + easeInOutCubic(t) * 1.93);
+      ctx.scale(scale, scale * (1 - t * 0.18));
+      ctx.shadowColor = 'rgba(255, 181, 123, .56)';
+      ctx.shadowBlur = 6;
+      drawAircraft(true);
+      ctx.restore();
+      return;
+    }
+
     const p = getPlayerScreen();
     const launching = game.state === STATE.READY || game.state === STATE.TAKEOFF;
-    const ground = project(game.player.x, launching ? -TAKEOFF_HEIGHT : 0, 0);
+    const groundY = groundHeight(game.player.x, game.distance);
+    const ground = project(game.player.x, groundY + 0.08, 0);
     const unit = p.s * 1.3;
     const bob = game.state === STATE.PLAYING && game.player.grounded ? Math.sin(game.worldTime * 4.2) * 1.8 : 0;
-    const lift = launching ? TAKEOFF_HEIGHT + launchOffset() : game.player.y;
-    const air = clamp(lift / (launching ? TAKEOFF_HEIGHT : 2), 0, 1);
+    const lift = launching ? launchOffset() - groundY : game.player.y - groundY;
+    const air = clamp(lift / Math.max(2, -groundY), 0, 1);
 
     // 地面阴影
     const shadowScale = 1 - air * 0.58;
@@ -1078,26 +1263,9 @@ export function createScene(game, ctx, camera) {
     ctx.save();
     ctx.translate(p.x + rand(-hitShake, hitShake), p.y + bob + rand(-hitShake, hitShake));
     ctx.rotate(game.player.bank + Math.sin(game.worldTime * 5.5) * 0.006);
-    const scaleUp = unit / 120;
+    const scaleUp = unit / 104;
     const takeoff = game.state === STATE.TAKEOFF ? Math.sin(Math.PI * game.intro.climb) : 0;
     ctx.scale(scaleUp * (1 - 0.09 * takeoff), scaleUp * (1 + 0.21 * takeoff));
-
-    const crashT = game.state === STATE.CRASHING && game.crash ? clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1) : 0;
-    if (game.state === STATE.CRASHING && game.crash) {
-      const ease = easeInCubic(crashT);
-      const diveX = lerp(game.crash.startX, game.crash.impactX, ease) + Math.sin(crashT * Math.PI) * unit * 0.14;
-      const diveY = lerp(game.crash.startY, game.crash.impactY, ease);
-      ctx.restore();
-      // 重新按屏幕绝对位置绘制坠机机体，旋转表现“前倾俯冲”。
-      const diveScale = clamp(unit / 120 * (1 + crashT * 0.35), 0.3, 2);
-      ctx.save();
-      ctx.translate(diveX, diveY + Math.sin(crashT * 14) * 2.5);
-      ctx.rotate(Math.sin(crashT * 7) * 0.50 + easeOutCubic(crashT) * 2.48);
-      ctx.scale(diveScale, diveScale * (1 - easeInOutCubic(crashT) * 0.46));
-      drawAircraft(true);
-      ctx.restore();
-      return;
-    }
 
     drawAircraft(false);
     ctx.restore();
@@ -1346,8 +1514,7 @@ export function createScene(game, ctx, camera) {
   function drawCrashEffects() {
     if (!game.crash || !game.crash.exploded) return;
     const age = Math.max(0, game.crash.t - CRASH_DIVE_TIME);
-    const x = game.crash.impactX;
-    const y = game.crash.impactY;
+    const { x, y } = crashView(true);
 
     // 地面烧灼痕
     const scorchA = clamp(1 - age / 2.8, 0, 1) * 0.55;
@@ -1549,13 +1716,13 @@ export function createScene(game, ctx, camera) {
     const parked = game.state === STATE.READY;
     const climbing = game.state === STATE.TAKEOFF;
     const climb = parked ? 0 : climbing ? game.intro.climb : 1;
-    let shift = 0;
-    if ((game.state === STATE.CRASHING || game.state === STATE.OVER) && game.crash) {
-      const t = clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1);
-      shift = easeInOutCubic(t) * game.H * 0.095;
+    const horizon = setClimb(climb);
+    if (game.crash) {
+      game.viewHorizon = horizon + game.crash.horizonShift;
+      game.viewOffsetX = game.crash.offsetX;
+      return;
     }
-    if (game.boostView > 0) shift -= game.H * 0.065 * game.boostView;
-    game.viewHorizon = setClimb(climb) + shift;
+    game.viewHorizon = horizon - game.H * 0.065 * game.boostView;
     game.viewOffsetX = game.startPan * (1 - climb);
   }
 
@@ -1567,9 +1734,11 @@ export function createScene(game, ctx, camera) {
     ctx.fillRect(0, 0, game.W, game.H);
 
     ctx.save();
-    ctx.translate(game.shakeX, game.shakeY);
-    drawSky();
+    if (!game.crash || game.crash.exploded) ctx.translate(game.shakeX, game.shakeY);
+    const spotlight = findSpotlight();
+    drawSky(spotlight);
     drawWeatherBolt();
+    drawSpotlight(spotlight);
 
     if (game.state === STATE.READY || game.state === STATE.TAKEOFF) {
       const climb = game.intro ? game.intro.climb : 0;
@@ -1587,15 +1756,17 @@ export function createScene(game, ctx, camera) {
       drawFinishZone();
       drawRowObjects();
       drawBirdWarning();
-      drawPlayer();
+      if (game.state !== STATE.CRASHING) drawPlayer();
       drawCoinFlights();
       drawParticles();
+      if (game.state === STATE.CRASHING) drawPlayer();
       drawBolts();
       drawLightningImpact();
       drawCrashEffects();
     }
     ctx.restore();
 
+    drawStormVeil();
     drawSpeedLines();
     drawScreenOverlay();
   }

@@ -1,4 +1,13 @@
+const MUSIC_LEVEL = 0.11;
+const CLOUD_FADE_MS = 420;
+
 export function createAudio(dom) {
+  const music = document.getElementById('flightMusic');
+  let musicVolume = MUSIC_LEVEL;
+  music.volume = musicVolume;
+  let musicInterrupted = false;
+  let fadeFrame = 0;
+
   const sound = {
     ac: null,
     master: null,
@@ -20,6 +29,16 @@ export function createAudio(dom) {
         this.master.connect(this.ac.destination);
         this.ready = true;
         this.makeNoise();
+        try {
+          const gain = this.ac.createGain();
+          gain.gain.value = MUSIC_LEVEL;
+          this.ac.createMediaElementSource(music).connect(gain);
+          gain.connect(this.master);
+          musicVolume = 1;
+          music.volume = musicVolume;
+        } catch (_) {
+          // Browsers without a media-element source can still play at low volume.
+        }
       } catch (_) {
         this.ready = false;
       }
@@ -36,6 +55,7 @@ export function createAudio(dom) {
 
     setMuted(muted) {
       this.muted = muted;
+      music.muted = muted;
       if (this.master && this.ac) {
         this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ac.currentTime, 0.03);
       }
@@ -43,7 +63,26 @@ export function createAudio(dom) {
       updateMuteButton();
     },
 
-    tone(freq, dur, type = 'sine', vol = 0.06, slide = 0, delay = 0) {
+    playMusic(newFlight = false) {
+      if (newFlight) {
+        this.pauseMusic(true);
+        musicInterrupted = false;
+      }
+      if (musicInterrupted) return;
+      this.init();
+      music.muted = this.muted;
+      music.play().catch(() => {});
+    },
+
+    pauseMusic(reset = false) {
+      cancelAnimationFrame(fadeFrame);
+      fadeFrame = 0;
+      music.pause();
+      music.volume = musicVolume;
+      if (reset && music.currentTime > 0) music.currentTime = 0;
+    },
+
+    tone(freq, dur, type = 'sine', vol = 0.06, slide = 0, delay = 0, hold = 0) {
       if (!this.ready || this.muted) return;
       try {
         const t0 = this.ac.currentTime + delay;
@@ -53,7 +92,9 @@ export function createAudio(dom) {
         osc.frequency.setValueAtTime(Math.max(20, freq), t0);
         if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t0 + dur);
         gain.gain.setValueAtTime(0.0001, t0);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.012);
+        const peak = Math.max(0.0002, vol);
+        gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+        if (hold > 0) gain.gain.setValueAtTime(peak, t0 + 0.012 + hold);
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         osc.connect(gain);
         gain.connect(this.master);
@@ -91,6 +132,30 @@ export function createAudio(dom) {
     lane() {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
+    cloudHit() {
+      if (!musicInterrupted && !music.paused) {
+        const start = performance.now();
+        const initialVolume = music.volume;
+        const fade = now => {
+          const remaining = 1 - Math.min(1, Math.max(0, now - start) / CLOUD_FADE_MS);
+          if (remaining <= 0) {
+            this.pauseMusic();
+            return;
+          }
+          music.volume = initialVolume * remaining ** 2;
+          fadeFrame = requestAnimationFrame(fade);
+        };
+        fadeFrame = requestAnimationFrame(fade);
+      }
+      musicInterrupted = true;
+
+      const impact = 0.76;
+      this.noise(0.027, 0.08, 3200, 'highpass');
+      this.tone(1540, 0.65, 'sine', 0.142, 1490, 0.037, 0.59);
+      this.noise(0.14, 0.19, 2500, 'lowpass', impact);
+      this.tone(133, 0.12, 'triangle', 0.095, -53, impact);
+    },
+
     hit() {
       this.noise(0.24, 0.12, 660, 'bandpass');
       this.tone(145, 0.25, 'sawtooth', 0.065, -75);
@@ -155,6 +220,8 @@ export function createAudio(dom) {
       this.tone(300, 0.6, 'triangle', 0.035, 260, 0.15);
     }
   };
+
+  window.addEventListener('pagehide', () => sound.pauseMusic());
 
   function updateMuteButton() {
     const muted = sound.muted;

@@ -3,7 +3,7 @@ export const LANE_WIDTH = 2.5;
 export const TRACK_HALF = LANE_COUNT * LANE_WIDTH / 2;
 export const LANE_CENTERS = Array.from({ length: LANE_COUNT }, (_, i) => -TRACK_HALF + LANE_WIDTH * (i + 0.5));
 export const CAM_DIST = 9.4;
-export const PITCH = 0.52;
+export const PITCH = 0.46;
 export const ROW_GAP = 5.6;
 export const RENDER_Z = 128;
 export const VIEW_AHEAD = 150;
@@ -19,10 +19,10 @@ export const MAX_HP = 2;
 export const MAGNET_TIME = 30;
 export const SHIELD_TIME = 30;
 export const BOOST_TIME = 5;
-export const ROTOR_START_TIME = 0.18;
-export const TAKEOFF_TIME = 1.1;
-export const TAKEOFF_HEIGHT = 5.5;
-export const CRASH_DIVE_TIME = 1.12;
+export const ROTOR_START_TIME = 0.45;
+export const TAKEOFF_TIME = 2.85;
+export const TAKEOFF_HEIGHT = 20;
+export const CRASH_DIVE_TIME = 2.0;
 export const DIFFICULTIES = Object.freeze({
   starter: {
     key: 'starter', name: '新手', tag: '入门练习', severity: 0,
