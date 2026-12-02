@@ -19,15 +19,16 @@ export function kingTier(boss) {
   return clamp(boss.maxHp - boss.hp, 0, 3);
 }
 
-export function createKingAttack(kind, tier, random, x = 0, z = 34, lastCloudWidth = 0) {
+export function createKingAttack(kind, tier, random, x = 0, z = 34, { lastCloudWidth = 0, recentBirdLanes = [] } = {}) {
   if (kind === 'flock') {
     const count = [10, 13, 17, 20][tier];
     const spacing = 6.9 / count;
-    let previousLane = -1;
+    const recent = recentBirdLanes.slice(-2);
     const flock = Array.from({ length: count }, (_, index) => {
-      const choices = LANE_CENTERS.map((_, lane) => lane).filter(lane => lane !== previousLane);
+      const choices = LANE_CENTERS.map((_, lane) => lane).filter(lane => !recent.includes(lane));
       const lane = choices[Math.floor(random() * choices.length)];
-      previousLane = lane;
+      recent.push(lane);
+      if (recent.length > 2) recent.shift();
       return {
         at: 0.035 + (index + 0.18 + random() * 0.62) * spacing,
         cell: createBirdCell(lane, random)
@@ -138,6 +139,9 @@ export function advanceKingAttack(boss, dt, player, previousX, distanceStep) {
       const bird = attack.flock[attack.released++];
       const step = clamp((boss.age - bird.at) / Math.max(0.001, dt), 0, 1);
       boss.kingRows.push(row(BIRD_ENTRY_DISTANCE - step * distanceStep, [bird.cell]));
+      const recent = boss.kingRecentBirdLanes;
+      recent.push(bird.cell.lane);
+      if (recent.length > 2) recent.shift();
     }
     return null;
   }

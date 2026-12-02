@@ -14,7 +14,7 @@ test('each health tier releases its scheduled flock within seven seconds using o
     assert.equal(attack.flock.length, count);
     assert.ok(attack.flock.every((bird, i) =>
       bird.at >= 0 && bird.at < 7 && (!i || bird.at > attack.flock[i - 1].at)));
-    const king = { kingRows: [], kingAttack: attack, age: 0 };
+    const king = { kingRows: [], kingRecentBirdLanes: [], kingAttack: attack, age: 0 };
     for (let i = 1; i <= 420; i++) {
       king.age = i / 60;
       advanceKingAttack(king, 1 / 60, { x: 0 }, 0, 35 / 60);
@@ -27,6 +27,22 @@ test('each health tier releases its scheduled flock within seven seconds using o
       assert.deepEqual(birdAt(cell, 0, 5), birdAt(ordinary, 0, 5));
     }
   }
+});
+
+test('a bird cannot spawn on either of the last two lanes, even across flocks', () => {
+  const recentBirdLanes = [3, 2];
+  const king = { kingRows: [], kingRecentBirdLanes: recentBirdLanes.slice(), age: 7 };
+  const all = recentBirdLanes.slice();
+  for (let tier = 0; tier < 4; tier++) {
+    king.kingAttack = createKingAttack('flock', tier, () => 0.79, 0, 34, {
+      recentBirdLanes: king.kingRecentBirdLanes
+    });
+    advanceKingAttack(king, 1 / 60, { x: 0 }, 0, 0);
+    all.push(...king.kingRows.map(row => row.cells[0].lane));
+    king.kingRows.length = 0;
+  }
+  assert.equal(all.length, 62);
+  assert.ok(all.slice(2).every((lane, i) => lane !== all[i] && lane !== all[i + 1]));
 });
 
 test('four high-cloud patches each have five rows and alternate sides', () => {
@@ -61,7 +77,7 @@ test('cloud width sampling covers every sequence without adjacent four-wide patc
   const sequences = new Set();
   let previous = 0;
   for (let i = 0; i < 160; i++) {
-    const attack = createKingAttack('clouds', 2, random, 0, 34, previous);
+    const attack = createKingAttack('clouds', 2, random, 0, 34, { lastCloudWidth: previous });
     assert.ok(attack.widths.every((width, index) =>
       width !== 4 || (index === 0 ? previous : attack.widths[index - 1]) !== 4));
     sequences.add(attack.widths.join(''));
