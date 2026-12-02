@@ -133,8 +133,6 @@ function changeLane(dir) {
   if (next === game.player.targetLane) return;
   if (game.boss && bossScoutElbow(game.boss, game.player, next)) {
     sound.elbow();
-    sound.hit();
-    sound.coin();
     game.shake = 4;
     updateHud();
   }
@@ -159,6 +157,7 @@ function tryDefense() {
   if (game.boss) {
     const result = bossParry(game.boss, game.player);
     if (result === 'parry') {
+      sound.elbow();
       sound.defense();
       if (game.boss.perfectParry) sound.tone(1080,0.25,'sine',0.11,650,0.04);
     }
@@ -173,12 +172,12 @@ function tryDefense() {
   updateLightningHud();
 }
 
-function tryBossAction() {
+function tryBossAction(fromKeyboard = false) {
   if (game.state !== STATE.PLAYING || !game.boss || dom.bossAction.hidden) return;
   const result = bossAction(game.boss, game.player);
   if (!result) return;
   if (result === 'launch') sound.defense();
-  else sound.elbow();
+  else if (!fromKeyboard) sound.elbow();
   updateHud();
 }
 
@@ -755,7 +754,7 @@ function updateBirds(previousX) {
       const fraction = step > 0 ? clamp((row.wz - BIRD_ATTACK_DISTANCE - game.prevDistance) / step, 0, 1) : 1;
       cell.flightDirection = birdDirection(cell.lane, lerp(previousX, game.player.x, fraction));
     }
-    game.birdWarnings.push({ row, cell });
+    if (game.boss?.kind === 'birdKing' || game.birdWarnings.length === 0) game.birdWarnings.push({ row, cell });
   }
 }
 
@@ -864,9 +863,6 @@ function updateBossFight(dt) {
       break;
     case 'lock':
       sound.tone(690, 0.135, 'square', 0.05, 135);
-      break;
-    case 'reflectImpact':
-      sound.hit();
       break;
     case 'carrierWarning':
       sound.tone(360, 0.12, 'sine', 0.12, 240);

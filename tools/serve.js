@@ -8,6 +8,7 @@ const contentTypes = {
   js: 'text/javascript; charset=utf-8',
   jpg: 'image/jpeg',
   m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
   wav: 'audio/wav'
 };
 
@@ -18,7 +19,7 @@ const server = createServer(async (request, response) => {
   }
   const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
   const asset = pathname === '/' ? 'index.html' : pathname.slice(1);
-  if (!/^(index\.html|styles\.css|src\/[a-z-]+\.js|assets\/(?:la-satellite\.jpg|flight-bgm\.m4a|crash-effect\.wav|music-(?:laser|missile|ram|carrier)\.wav|sky-(?:day|sunset|night)\.jpg))$/.test(asset)) {
+  if (!/^(index\.html|styles\.css|src\/[a-z-]+\.js|assets\/(?:la-satellite\.jpg|flight-bgm\.m4a|crash-effect\.wav|music-(?:laser|missile|ram|carrier)\.wav|sky-(?:day|sunset|night)\.jpg|elbow-sfx\/elbow-\d+\.mp3))$/.test(asset)) {
     response.writeHead(404).end();
     return;
   }

@@ -56,7 +56,10 @@ export function bindInput(game, canvas, dom, audio, controls) {
     else if (code === 'ArrowRight' || code === 'KeyD') changeLane(1);
     else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') tryJump();
     else if (code === 'ArrowDown' || code === 'KeyS' || key === 's') tryDefense();
-    else if (code === 'KeyF') tryBossAction();
+    else if (code === 'KeyF') {
+      sound.elbow();
+      tryBossAction(true);
+    }
     else if (code === 'KeyP' || code === 'Escape') pauseGame();
   });
 
