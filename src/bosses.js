@@ -1,6 +1,6 @@
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, damp, easeInOutCubic, lerp } from './math.js';
-import { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, kingAttackDuration, advanceKingAttack } from './bird-king.js';
+import { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, releaseKingCloudPatch, kingAttackDuration, advanceKingAttack } from './bird-king.js';
 import { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } from './boss-specials.js';
 
 export const BOSSES = Object.freeze({
@@ -433,7 +433,8 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
       const attack = boss.kingAttack;
       if (attack.kind === 'clouds') {
         const patches = launchKingAttack(attack, boss.random);
-        boss.kingRows.push(...patches.slice(0, CLOUD_LENGTH));
+        releaseKingCloudPatch(boss, patches.slice(0, CLOUD_LENGTH));
+        attack.speed = Math.max(1, forwardSpeed ?? 30);
         for (let i = CLOUD_LENGTH; i < patches.length; i += CLOUD_LENGTH) {
           attack.pendingPatches.push(patches.slice(i, i + CLOUD_LENGTH));
         }

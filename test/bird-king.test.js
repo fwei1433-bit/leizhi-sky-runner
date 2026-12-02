@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advanceBoss, bossAction, bossCanMelee, createBoss } from '../src/bosses.js';
 import { bossTelegraph } from '../src/boss-telegraph.js';
-import { advanceKingAttack, chooseKingPatterns, createKingAttack, launchKingAttack, tornadoAt, tornadoCrossingTime } from '../src/bird-king.js';
-import { BIRD_ENTRY_DISTANCE, LANE_CENTERS, ROW_GAP } from '../src/config.js';
+import { advanceKingAttack, chooseKingPatterns, createKingAttack, kingCloudWingbeat, launchKingAttack, tornadoAt, tornadoCrossingTime } from '../src/bird-king.js';
+import { BIRD_ENTRY_DISTANCE, LANE_CENTERS, LANE_WIDTH, ROW_GAP } from '../src/config.js';
 import { birdAt, createBirdCell } from '../src/track.js';
 
 test('each health tier releases its scheduled flock within seven seconds using ordinary bird cells', () => {
@@ -36,15 +36,20 @@ test('four high-cloud patches each have five rows and alternate sides', () => {
       const rows = launchKingAttack(attack, () => roll);
       assert.equal(rows.length, 20);
       assert.ok(Math.abs(rows[5].depth - rows[4].depth - (gap + 1) * ROW_GAP) < 1e-9);
-      for (const row of rows) {
-        assert.equal(row.cells.length, tier >= 2 ? 4 : 3);
+      for (const [index, row] of rows.entries()) {
+        assert.equal(row.cells.length, attack.widths[Math.floor(index / 5)]);
         assert.ok(row.cells.every(cell => cell.type === 'tall'));
       }
-      const firstLanes = [0, 5, 10, 15].map(index => rows[index].cells[0].lane);
+      assert.deepEqual(attack.widths, roll < 0.5 ? [3, 4, 3, 4] : [3, 3, 4, 3]);
+      assert.ok(attack.widths.every((width, i) => width !== 4 || attack.widths[i - 1] !== 4));
+      const firstLanes = [0, 5, 10, 15].map(index => {
+        const lanes = rows[index].cells.map(cell => cell.lane);
+        return lanes[0] === 0 ? 'left' : 'right';
+      });
       assert.notEqual(firstLanes[0], firstLanes[1]);
       assert.equal(firstLanes[0], firstLanes[2]);
       assert.equal(firstLanes[1], firstLanes[3]);
-      const left = rows[0].cells[0].lane === 0;
+      const left = firstLanes[0] === 'left';
       assert.equal(left, roll < 0.5);
     }
   }
@@ -57,13 +62,20 @@ test('the second cloud wingbeat releases later without changing the world-space 
   const player = { x: 0, y: 0 };
   assert.equal(advanceBoss(boss, attack.windup, player, 40), 'kingRelease');
   assert.equal(boss.kingRows.length, 5);
+  const firstStart = boss.kingRows[0].depth;
   const firstEnd = boss.kingRows.at(-1).depth;
+  assert.ok(firstStart >= 50);
+  assert.equal(boss.kingRows[0].cells[0].kingCloudAt, boss.time);
   boss.kingRows.length = 0;
-  advanceBoss(boss, 0.64, player, 40);
+  const strideTime = (5 + attack.gap) * ROW_GAP / 40;
+  advanceBoss(boss, strideTime - 0.01, player, 40);
   assert.equal(boss.kingRows.length, 0);
-  assert.equal(advanceBoss(boss, 0.09, player, 40), 'kingCloudBeat');
+  assert.ok(kingCloudWingbeat(boss).time < 0);
+  assert.equal(advanceBoss(boss, 0.01, player, 40), 'kingCloudBeat');
   assert.equal(boss.kingRows.length, 5);
-  const secondStart = boss.kingRows[0].depth + 0.73 * 40;
+  assert.ok(Math.abs(boss.kingRows[0].depth - firstStart) < 1e-9);
+  assert.equal(boss.kingRows[0].cells[0].kingCloudAt, boss.time);
+  const secondStart = boss.kingRows[0].depth + strideTime * 40;
   assert.ok(Math.abs(secondStart - firstEnd - 5 * ROW_GAP) < 1e-9);
 });
 
@@ -82,6 +94,7 @@ test('three tornadoes launch in succession and hit the independently selected la
     const impact = tornadoCrossingTime(tornado);
     const point = tornadoAt(tornado, impact);
     assert.ok(Math.abs(point.z) < 1e-9);
+    assert.equal(point.radius * 2, 2 * LANE_WIDTH);
     assert.ok(Math.abs(point.x - tornado.destination) < 1e-9);
     assert.ok(Math.abs(tornadoAt(tornado, 0).x - 1) < 1e-9);
   }

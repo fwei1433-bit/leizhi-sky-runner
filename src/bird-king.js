@@ -1,4 +1,4 @@
-import { BIRD_ENTRY_DISTANCE, LANE_CENTERS, LANE_COUNT, ROW_GAP } from './config.js';
+import { BIRD_ENTRY_DISTANCE, LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, lerp } from './math.js';
 import { createBirdCell } from './track.js';
 
@@ -6,8 +6,9 @@ export const KING_PATTERNS = ['flock', 'clouds', 'tornado'];
 export const KING_FLOCK_TIME = 7;
 export const CLOUD_LENGTH = 5;
 export const KING_CLOUD_PATCHES = 4;
-const CLOUD_PATCH_DELAY = 0.71;
-const CLOUD_START = 24;
+const CLOUD_START = 57;
+export const KING_CLOUD_FORM_TIME = 0.64;
+const CLOUD_WIDTHS = [[3, 4, 3, 4], [3, 3, 4, 3]];
 
 export function chooseKingPatterns(random) {
   const pool = KING_PATTERNS.slice();
@@ -36,9 +37,12 @@ export function createKingAttack(kind, tier, random, x = 0, z = 34) {
     return { kind, windup: 1.08, flock, released: 0 };
   }
   if (kind === 'clouds') {
-    const width = tier >= 2 ? 4 : 3;
+    const widths = CLOUD_WIDTHS[Math.floor(random() * CLOUD_WIDTHS.length)];
     const gap = [5, 4, 4, 3][tier];
-    return { kind, windup: 1.24, width, gap, leftFirst: random() < 0.5, traveled: 0, pendingPatches: [], released: 1 };
+    return {
+      kind, windup: 1.24, widths, gap, leftFirst: random() < 0.5, traveled: 0,
+      pendingPatches: [], released: 1
+    };
   }
   const tornadoes = Array.from({ length: 3 }, (_, i) => {
     const direction = random() < 0.5 ? -1 : 1;
@@ -47,7 +51,7 @@ export function createKingAttack(kind, tier, random, x = 0, z = 34) {
       fromZ: z - 1.8, fromX: x, destination, direction, amplitude: 5.05 + tier * 0.04,
       at: i * [1.4, 1.25, 1.1, 0.98][tier],
       period: [2.35, 2.17, 1.98, 1.81][tier],
-      duration: 3.32 - tier * 0.11, radius: 1.25 + tier * 0.11, crossed: false
+      duration: 3.32 - tier * 0.11, radius: LANE_WIDTH, crossed: false
     };
     const angle = Math.asin(clamp(destination / tornado.amplitude, -1, 1));
     const arrivalAngle = random() < 0.5 ? angle : Math.PI - angle;
@@ -75,16 +79,39 @@ export function launchKingAttack(attack, random) {
   if (attack.kind !== 'clouds') return [];
   const rows = [];
   for (let patch = 0; patch < KING_CLOUD_PATCHES; patch++) {
+    const width = attack.widths[patch];
     const left = patch % 2 === 0 ? attack.leftFirst : !attack.leftFirst;
-    const first = left ? 0 : LANE_COUNT - attack.width;
+    const first = left ? 0 : LANE_COUNT - width;
     for (let tile = 0; tile < CLOUD_LENGTH; tile++) {
       const depth = CLOUD_START + (patch * (CLOUD_LENGTH + attack.gap) + tile) * ROW_GAP;
-      const cells = Array.from({ length: attack.width }, (_, i) =>
+      const cells = Array.from({ length: width }, (_, i) =>
         ({ type: 'tall', lane: first + i, seed: random() }));
       rows.push(row(depth, cells));
     }
   }
   return rows;
+}
+
+export function releaseKingCloudPatch(boss, patch, traveled = 0) {
+  for (const { depth, cells, ...row } of patch) {
+    boss.kingRows.push({
+      ...row, depth: depth - traveled,
+      cells: cells.map(cell => ({ ...cell, kingCloudAt: boss.time }))
+    });
+  }
+}
+
+export function kingCloudWingbeat(boss) {
+  const attack = boss.kingAttack;
+  if (attack?.kind !== 'clouds') return null;
+  const stride = (CLOUD_LENGTH + attack.gap) * ROW_GAP;
+  const index = boss.phase === 'kingWindup' ? 0 : clamp(Math.round(attack.traveled / stride), 0, KING_CLOUD_PATCHES - 1);
+  const time = boss.phase === 'kingWindup' ? boss.age - boss.duration : (attack.traveled - index * stride) / attack.speed;
+  if (time < -0.44 || time > KING_CLOUD_FORM_TIME) return null;
+  const left = index % 2 === 0 ? attack.leftFirst : !attack.leftFirst;
+  const width = attack.widths[index];
+  const center = (left ? -1 : 1) * (LANE_COUNT - width) * LANE_WIDTH / 2;
+  return { time, side: left ? -1 : 1, center, width, depth: CLOUD_START - Math.max(0, time) * (attack.speed || 0) };
 }
 
 export function kingAttackDuration(attack, speed) {
@@ -114,8 +141,9 @@ export function advanceKingAttack(boss, dt, player, previousX, distanceStep) {
   if (attack.kind === 'clouds') {
     attack.traveled += distanceStep;
     let released = false;
-    while (attack.pendingPatches.length && boss.age >= attack.released * CLOUD_PATCH_DELAY) {
-      boss.kingRows.push(...attack.pendingPatches.shift().map(row => ({ ...row, depth: row.depth - attack.traveled })));
+    const stride = (CLOUD_LENGTH + attack.gap) * ROW_GAP;
+    while (attack.pendingPatches.length && attack.traveled + 1e-8 >= attack.released * stride) {
+      releaseKingCloudPatch(boss, attack.pendingPatches.shift(), attack.traveled);
       attack.released++;
       released = true;
     }

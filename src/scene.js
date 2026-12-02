@@ -1,3 +1,4 @@
+import { drawSummonedCloud } from './bird-king-art.js';
 import { drawCrashPlume } from './crash-plume.js';
 import { createLandRenderer } from './land-renderer.js';
 import { drawFallbackLand } from './landscape.js';
@@ -783,6 +784,15 @@ export function createScene(game, ctx, camera) {
     const low = cell.type === 'low';
     const band = obstacleBand(z);
     const height = Math.min(unit * (low ? 0.8 : 1.8), band * (low ? 0.53 : 0.9));
+
+    if (cell.kingCloudAt !== undefined && game.boss) {
+      ctx.save();
+      ctx.globalAlpha = fogAlpha(z);
+      ctx.translate(base.x, base.y);
+      drawSummonedCloud(ctx, unit, height, cell.seed, game.boss.time - cell.kingCloudAt);
+      ctx.restore();
+      return;
+    }
 
     ctx.save();
     ctx.globalAlpha = fogAlpha(z);
