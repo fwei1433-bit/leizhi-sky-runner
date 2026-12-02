@@ -66,7 +66,7 @@ export function createSession() {
     particles: [],
     bolts: [],
     shockwaves: [],
-    birdWarning: null,
+    birdWarnings: [],
     crash: null,
     shake: 0,
     shakeX: 0,

@@ -53,6 +53,8 @@ let html = page
   .replace(stylesheet, () => '<style>\n' + css + '</style>')
   .replace(musicPath, () => 'data:audio/mp4;base64,' + music)
   .replace(crashPath, () => 'data:audio/wav;base64,' + crashSound)
+  .replace(/\.\/assets\/elbow-sfx\/elbow-\d+\.mp3/g, path =>
+    'data:audio/mpeg;base64,' + readFileSync(new URL(path, root)).toString('base64'))
   .replace(entry, () => '<script>\n' + script.replace(/<\/script/gi, '<\\/script') + '\n</script>');
 for (const [prefix, names, extension, mime] of [
   ['sky', ['day', 'sunset', 'night'], 'jpg', 'image/jpeg'],

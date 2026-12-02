@@ -1,3 +1,6 @@
+import { drawBirdKing, drawKingWind } from './bird-king-art.js';
+import { createBossCues } from './boss-cues.js';
+import { bossTelegraph, cueProgress } from './boss-telegraph.js';
 import { LANE_CENTERS, LANE_WIDTH } from './config.js';
 import { TAU, clamp, easeInOutCubic, lerp } from './math.js';
 import { bossCanElbowScout, bossCanMelee, bossCanParry } from './bosses.js';
@@ -9,7 +12,6 @@ const navy = [35, 55, 73, 0.38];
 const glass = [45, 101, 126, 0.95];
 const pink = [251, 69, 153, 0.75];
 const amber = [251, 163, 58, 0.6];
-const vermilion = [230, 73, 49, 0.47];
 const teal = [50, 204, 185, 0.65];
 
 function vertex(position, normal) {
@@ -120,17 +122,6 @@ function makeAircraft(kind) {
       }
     }
     for (let i=0;i<4;i++) wing(triangles, [[0.58,0.03+i*0.19],[0.88,0.16+i*0.19],[0.82,0.24+i*0.19],[0.55,0.13+i*0.19]],0.04,metal,0.37);
-  } else if (kind === 'ram') {
-    hull(triangles, [[-1.82, 0, 0], [-1.15, 0.87, 0.44], [0.28, 1.0, 0.62],
-      [1.43, 0.72, 0.42], [2, 0, 0]], vermilion);
-    canopy(triangles, -0.36, 0.55, 0.46, 1.48);
-    wing(triangles, [[0.34, -1.22], [2.38, -0.72, 0.02], [3.72, 0.24, 0.45], [3.22, 1.52, 0.31],
-      [0.55, 1.26]], 0.32, vermilion, 0.08);
-    wing(triangles, [[2.38, -0.72, 0.054], [3.72, 0.24, 0.49], [3.22, 1.52, 0.36], [2.91, 1.18, 0.23]], 0.08, amber, 0.08);
-    for (const x of [-1.53, 1.53]) engine(triangles, x, -0.08, 0.46, 0.45, navy, 2.25);
-    wing(triangles, [[0.52,-1.23],[1.85,-0.83,0.18],[1.48,0.06,0.23],[0.53,-0.19]],0.13,metal,0.29);
-    for (let i=0;i<3;i++) wing(triangles, [[1.82+i*0.33,-0.5+i*0.16],[2.01+i*0.33,-0.44+i*0.16],[1.78+i*0.33,0.53+i*0.17]],0.07,navy,0.34+i*0.07);
-    wing(triangles, [[0.34,0.79],[0.84,1.23,0.75],[0.94,1.81,0.84],[0.44,1.41]],0.11,vermilion,0.38);
   } else if (kind === 'carrier') {
     hull(triangles, [[-3.15, 0, 0], [-2.79, 0.67, 0.5], [-2.13, 0.98, 0.8], [0.26, 1.13, 0.89],
       [2.03, 0.91, 0.61], [3.22, 0.26, 0.32, 0.36], [3.64, 0, 0, 0.45]], metal);
@@ -164,11 +155,6 @@ function makeAircraft(kind) {
         hull(triangles,[[z-0.08,0,0],[z,0.08,0.06],[z+0.08,0,0]],amber,side*1.54,0.33);
       }
     }
-  } else if (kind === 'ram') {
-    for (const side of [-1,1]) {
-      hull(triangles,[[-1.69,0,0,0.29],[-1.58,0.11,0.13,0.22],[-1.40,0.21,0.21,0.17],
-        [-1.14,0.25,0.19,0.13],[-0.77,0.17,0.13],[-0.68,0,0]],amber,side*0.66,0.24);
-    }
   } else if (kind === 'carrier' || kind === 'scout') {
     const size=kind==='carrier'?1:0.36;
     for (let i=0;i<3;i++) {
@@ -177,9 +163,9 @@ function makeAircraft(kind) {
         0,(kind==='carrier'?1.22:0.23)-i*0.012*size);
     }
   }
-  const nose = { laser: -1.40, missile: -1.33, ram: -1.19, carrier: -2.63, scout: -0.63 }[kind];
-  const scale = { laser: 0.85, missile: 1.03, ram: 1.24, carrier: 1.46, scout: 0.47 }[kind];
-  const enamel = { laser: pink, missile: amber, ram: vermilion, carrier: teal, scout: teal }[kind];
+  const nose = { laser: -1.40, missile: -1.33, carrier: -2.63, scout: -0.63 }[kind];
+  const scale = { laser: 0.85, missile: 1.03, carrier: 1.46, scout: 0.47 }[kind];
+  const enamel = { laser: pink, missile: amber, carrier: teal, scout: teal }[kind];
   for (const side of [-1, 1]) {
     const x = side * scale * 0.32, y = scale * 0.26;
     const pod = (offset, radius, material, lift = 0, shift = 0) => {
@@ -196,24 +182,32 @@ function makeAircraft(kind) {
   return { triangles };
 }
 
-const aircraft = Object.fromEntries(['laser', 'missile', 'ram', 'carrier', 'scout']
+const aircraft = Object.fromEntries(['laser', 'missile', 'carrier', 'scout']
   .map(kind => [kind, makeAircraft(kind)]));
 
 export function meleeWingPoint(kind, x, z, direction) {
-  return [x - direction * 1.93, kind === 'ram' ? 1.11 : 0.94, z - (kind === 'ram' ? 0.24 : 0.87)];
+  if (kind === 'birdKing') return [x - direction * 2, 0.84, z - 0.14];
+  return [x - direction * 1.93, 0.94, z - 0.87];
 }
 
 export function createBossScene(game, ctx, camera) {
   const { project, getPlayerScreen } = camera;
   const renderer = createShowcaseRenderer();
+  const cues = createBossCues(game, ctx, camera);
 
-  function drawAircraft(kind, x, y, z, bank, width = 1, yaw = 0) {
+  function aircraftPose(x, y, z, bank, width, yaw) {
     const sine = Math.sin(bank), cosine = Math.cos(bank);
     const sinYaw = Math.sin(yaw), cosYaw = Math.cos(yaw);
-    renderer.draw(ctx, [aircraft[kind]], ([px, py, pz]) => {
+    return ([px, py, pz]) => {
       const localX = px * width * cosYaw + pz * sinYaw;
       const localZ = pz * cosYaw - px * width * sinYaw;
-      const point = project(x + localX * cosine - py * sine, y + localX * sine + py * cosine, z + localZ);
+      return [x + localX * cosine - py * sine, y + localX * sine + py * cosine, z + localZ];
+    };
+  }
+
+  function drawAircraft(kind, x, y, z, bank, width = 1, yaw = 0, pose = aircraftPose(x, y, z, bank, width, yaw)) {
+    renderer.draw(ctx, [aircraft[kind]], vertex => {
+      const point = project(...pose(vertex));
       return { ...point, depth: point.d };
     }, yaw, game.DPR);
   }
@@ -233,91 +227,151 @@ export function createBossScene(game, ctx, camera) {
     ctx.setLineDash([]);
   }
 
-  function laneBand(first, last, near, far, fill, stroke, dash = []) {
-    const x1 = LANE_CENTERS[first] - LANE_WIDTH / 2 + 0.075;
-    const x2 = LANE_CENTERS[last] + LANE_WIDTH / 2 - 0.075;
-    path([project(x1, 0.05, near), project(x1, 0.05, far), project(x2, 0.05, far), project(x2, 0.05, near)]);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.9;
-    ctx.setLineDash(dash);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  function drawHazard(boss, pose) {
+    if (boss.phase !== 'attack') return;
+    if (boss.kind !== 'laser') return;
+    const flash = Math.max(0, 1 - boss.age / boss.duration);
+    ctx.save();
+    ctx.globalAlpha = flash ** 0.65;
+    for (const lane of boss.lanes) {
+      const x = LANE_CENTERS[lane];
+      const start = pose(laserPort(boss, x));
+      drawLaserVolume(start, [x, 0.78, 0], flash);
+    }
+    ctx.restore();
   }
 
-  function drawHazard(boss) {
-    const firing = boss.phase === 'attack';
-    const ram = boss.kind === 'ram';
-    if (!(firing || boss.phase === 'warning') || (!ram && boss.kind !== 'laser')) return;
-    const far = ram ? 36 : boss.z + 1;
-    const pulse = 0.5 + 0.5 * Math.sin(boss.age * 10 + boss.age ** 2 * 8);
-    ctx.lineDashOffset = -boss.time * 35;
-    if (ram) {
-      laneBand(boss.lanes[0], boss.lanes.at(-1), -4.5, far,
-        firing ? '#ff882c61' : 'rgba(255,136,44,' + (0.13 + pulse * 0.20) + ')', '#ffe0a9', [8, 6]);
-      if (firing) {
-        const front = boss.z - 10.3;
-        laneBand(boss.lanes[0], boss.lanes.at(-1), front - 1.1, front + 1.9, '#ffbd5c88', '#fff0bf');
-      }
-      for (let z = 1 - boss.age * 13 % 6; z < far - 2; z += 6) {
-        for (const lane of boss.lanes) {
-          const x = LANE_CENTERS[lane];
-          path([project(x - 0.72, 0.04, z + 0.9), project(x, 0.04, z), project(x + 0.72, 0.04, z + 0.9)]);
-          ctx.strokeStyle = '#fff2bcc0';
-          ctx.stroke();
+  function beamOutline(points) {
+    const sorted = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+    const half = sequence => {
+      const edge = [];
+      for (const point of sequence) {
+        while (edge.length >= 2) {
+          const a = edge[edge.length - 2], b = edge[edge.length - 1];
+          if ((b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) > 0) break;
+          edge.pop();
         }
+        edge.push(point);
       }
-    } else {
-      for (const lane of boss.lanes) {
-        laneBand(lane, lane, -4.5, far,
-          firing ? '#ff337b6e' : 'rgba(255,51,123,' + (0.18 + pulse * 0.20) + ')', '#ffb9d5', firing ? [] : [9, 6]);
-      }
-      if (!firing) return;
-      ctx.lineCap = 'round';
-      for (const lane of boss.lanes) {
-        const x = LANE_CENTERS[lane];
-        const end = project(x, 0.7, -3.1);
-        path([project(boss.x + x * 0.22, 0.95, boss.z - 1.9), project(x, 0.7, 25), end]);
-        ctx.strokeStyle = '#ff337b';
-        ctx.shadowColor = '#ff4ba7';
-        ctx.shadowBlur = 27;
-        ctx.lineWidth = clamp(end.s * 0.24, 7, 24);
+      return edge.slice(0, -1);
+    };
+    return [...half(sorted), ...half(sorted.reverse())];
+  }
+
+  function drawLaserVolume(start, target, flash) {
+    const [dx, dy, dz] = target.map((value, axis) => value - start[axis]);
+    const flat = Math.hypot(dx, dz);
+    const length = Math.hypot(dx, dy, dz);
+    const right = [-dz / flat, 0, dx / flat];
+    const up = [-dx * dy / (flat * length), flat / length, -dz * dy / (flat * length)];
+    const end = (start[2] + 5.4) / -dz;
+    const spread = LANE_WIDTH * 0.5;
+    const ring = (t, thickness) => Array.from({ length: 16 }, (_, i) => {
+      const angle = i / 16 * TAU;
+      const horizontal = Math.cos(angle) * lerp(0.095, spread, t) * thickness;
+      const vertical = Math.sin(angle) * lerp(0.095, 0.63, t) * thickness;
+      return project(
+        start[0] + dx * t + right[0] * horizontal + up[0] * vertical,
+        start[1] + dy * t + up[1] * vertical,
+        start[2] + dz * t + right[2] * horizontal + up[2] * vertical
+      );
+    });
+
+    const near = project(...start);
+    const endPoint = project(start[0] + dx * end, start[1] + dy * end, start[2] + dz * end);
+    const body = ctx.createLinearGradient(near.x, near.y, endPoint.x, endPoint.y);
+    body.addColorStop(0, '#ff426ee0');
+    body.addColorStop(0.36, '#f32857ae');
+    body.addColorStop(1, '#ee2a5466');
+    function paint(from, to, thickness, fill) {
+      path(beamOutline([...ring(from, thickness), ...ring(to, thickness)]));
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+
+    ctx.shadowColor = '#ff336c';
+    ctx.shadowBlur = 19 * flash;
+    paint(0, end, 1, body);
+    ctx.shadowBlur = 0;
+    ctx.filter = 'blur(4px)';
+    paint(0, end, 0.72, '#ff426bbe');
+    paint(0, end, 0.41, '#ff8da4e8');
+    ctx.filter = 'none';
+    paint(0, end, 0.18, '#ffdecf');
+    paint(0, end, 0.081, '#fffaf0');
+
+    // The streak runs down the axis, with light on the near-facing surface.
+    const pulse = (1 - flash) ** 0.52 * (end + 0.24);
+    for (const offset of [0, 0.095]) {
+      const t = pulse - offset;
+      if (t <= 0 || t >= end) continue;
+      const wavefront = ring(t, 0.83);
+      path(wavefront.slice(0, 11));
+      ctx.strokeStyle = offset === 0 ? '#ffe0ceac' : '#ffb3b268';
+      ctx.lineWidth = offset === 0 ? 1.65 : 1;
+      ctx.stroke();
+    }
+    const tail = Math.max(0, pulse - 0.24);
+    const head = Math.min(end, pulse + 0.08);
+    if (head > tail) {
+      const surface = [ring(tail, 0.84), ring(head, 0.84)];
+      for (const index of [1, 4, 7, 12]) {
+        path([surface[0][index], surface[1][index]]);
+        ctx.strokeStyle = '#ffe8dcad';
+        ctx.lineWidth = 1.1;
         ctx.stroke();
-        ctx.strokeStyle = '#fff3fc';
-        ctx.lineWidth *= 0.35;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
       }
     }
   }
 
-  function drawShockwave(boss) {
-    if (boss.phase !== 'shockwave') return;
-    const progress = clamp(boss.age / boss.duration, 0, 1);
-    const z = boss.z * (1 - progress ** 1.36);
-    const urgent = boss.duration - boss.age <= 0.52;
-    laneBand(0, LANE_CENTERS.length - 1, z - 0.85, z + 2,
-      urgent ? '#ffdc806a' : '#ffa85b43', urgent ? '#fff6ba' : '#ffda9b');
-    const front = LANE_CENTERS.map((x, i) => project(x, 0.22, z - (i % 2) * 0.22));
-    path(front);
-    ctx.strokeStyle = '#fff1be';
-    ctx.shadowColor = '#ff942d';
-    ctx.shadowBlur = 18;
-    ctx.lineWidth = urgent ? 5 : 3;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-    if (urgent) {
-      const p = getPlayerScreen();
-      for (let i = 0; i < 2; i++) {
-        const y = p.y - p.s * (0.92 + i * 0.19);
-        path([{x: p.x - 9, y: y + 7}, {x: p.x, y}, {x: p.x + 9, y: y + 7}]);
-        ctx.strokeStyle = '#fff4c8';
-        ctx.lineWidth = 2.5;
+  function laserPort(boss, laneX) {
+    return [laneX < boss.x ? -1.25 : 1.25, -0.05, -1.03];
+  }
+
+  function drawLaserEmitters(boss, mount, cue) {
+    const flash = boss.phase === 'attack';
+    const power = flash ? 1 : cueProgress(cue);
+    const ports = new Set(boss.lanes.map(lane => laserPort(boss, LANE_CENTERS[lane])[0]));
+    ctx.save();
+    for (const port of ports) {
+      const p = mount([port, -0.05, -1.03]);
+      const radius = clamp(p.s * 0.37, 5.5, 15);
+      const flare = radius * (2.25 + power * 1.2);
+      const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, flare);
+      halo.addColorStop(0, '#ffcfab');
+      halo.addColorStop(0.22, '#ff395d' + (flash ? 'ff' : 'c5'));
+      halo.addColorStop(0.48, '#ed294e67');
+      halo.addColorStop(1, '#ed294e00');
+      ctx.fillStyle = halo;
+      ctx.fillRect(p.x - flare, p.y - flare, flare * 2, flare * 2);
+
+      outline(p.x, p.y, radius, radius * 0.83, '#371325', 4.5);
+      outline(p.x, p.y, radius, radius * 0.83, '#ff8292', 1.5, [3, 2], boss.time * 0.5);
+      const lens = ctx.createRadialGradient(p.x - radius * 0.18, p.y - radius * 0.18, 0, p.x, p.y, radius * 0.77);
+      lens.addColorStop(0, power > 0.65 ? '#fff9e5' : '#ffb295');
+      lens.addColorStop(0.4, '#ff5471');
+      lens.addColorStop(0.79, '#a71440');
+      lens.addColorStop(1, '#461b38');
+      ctx.fillStyle = lens;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, radius * 0.76, radius * 0.64, 0, 0, TAU);
+      ctx.fill();
+
+      if (flash) continue;
+      for (let i = 0; i < 18; i++) {
+        const flow = (boss.age * (1.6 + power) + i * 0.618) % 1;
+        const angle = i * 2.399 + boss.age * 1.1;
+        const range = radius * (0.79 + (1 - flow) ** 1.5 * (4.8 - power * 2));
+        const tail = range + radius * (0.47 + 0.42 * power);
+        const dx = Math.cos(angle), dy = Math.sin(angle) * 0.74;
+        path([{ x: p.x + dx * tail, y: p.y + dy * tail }, { x: p.x + dx * range, y: p.y + dy * range }]);
+        ctx.strokeStyle = i % 4 === 0 ? '#fff3dd' : '#ff4a72c9';
+        ctx.lineWidth = 0.9 + 0.65 * flow;
         ctx.stroke();
       }
     }
+    ctx.restore();
   }
 
   function drawCarrierStrike(boss) {
@@ -325,11 +379,7 @@ export function createBossScene(game, ctx, camera) {
     if (!strike) return;
     const { lanes, firing } = strike;
     const phase = clamp((boss.time - strike.warnedAt) / (strike.impactAt - strike.warnedAt), 0, 1);
-    const alpha = 0.24 + 0.29 * phase;
-    ctx.lineDashOffset = -boss.time * 27;
     for (const lane of lanes) {
-      laneBand(lane, lane, -4.5, boss.z, firing ? '#aa59ff99' : 'rgba(163,78,243,' + alpha + ')',
-        firing ? '#f4dfff' : '#e6bcff', firing ? [] : [5, 7]);
       const x = LANE_CENTERS[lane];
       const depth = firing ? 0 : 14 * (1 - phase ** 3);
       const p = project(x, 0.11, depth);
@@ -356,8 +406,8 @@ export function createBossScene(game, ctx, camera) {
     const ready = bossCanElbowScout(scout);
     const r = clamp(p.s * 0.9, 11, 40);
     const floor = project(x, 0.03, scout.z);
-    outline(floor.x, floor.y, r * 1.12, r * 0.32, ready ? '#5affdf' : '#ffe4a2b2', ready ? 3 : 1.6, ready ? [] : [4, 4]);
-    if (ready) drawBrackets(p, r, '#8bffeb');
+    outline(floor.x, floor.y, r * 1.12, r * 0.32, ready ? '#ffda98' : '#ffe4a2b2', ready ? 3 : 1.6, ready ? [] : [4, 4]);
+    if (ready) drawBrackets(p, r, '#ffda98');
   }
 
   function drawBrackets(p, r, color) {
@@ -442,14 +492,6 @@ export function createBossScene(game, ctx, camera) {
       const color = locked ? '#ff735e' : '#ffb088';
       for (const lane of boss.lanes) {
         const x = LANE_CENTERS[lane];
-        laneBand(lane, lane, -3, z + 1, locked ? '#ff574d48' : '#ff886e2b', color, locked ? [] : [4, 7]);
-        const marker = project(x, 0.09, 0);
-        const r = Math.max(6, marker.s * 0.27);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = locked ? 3 : 1.8;
-        path([{x: marker.x, y: marker.y - r / 2}, {x: marker.x + r, y: marker.y},
-          {x: marker.x, y: marker.y + r / 2}, {x: marker.x - r, y: marker.y}, {x: marker.x, y: marker.y - r / 2}]);
-        ctx.stroke();
         const y = kind === 'lowPair' ? 0.35 : 1.13;
         drawRocket(lerp(missile.x, x, Math.min(1, progress * 3.25)), y, z,
           lerp(missile.x, x, Math.max(0, progress * 3.25 - 0.29)), z + 6, color);
@@ -461,12 +503,6 @@ export function createBossScene(game, ctx, camera) {
     const remaining = boss.duration - boss.age;
     const color = incoming && !parry ? '#ffb654' : incoming && remaining <= 0.16 ? '#ffdc70' : '#7cefff';
     drawRocket(missile.x, 0.94, missile.z, missile.x, missile.z + (incoming ? 7.5 : -7.5), color);
-    if (incoming) {
-      const player = getPlayerScreen();
-      drawBrackets(player, player.s * (parry ? 0.90 : 0.87 + 0.1 * Math.sin(boss.age * 13)), color);
-      const radius = player.s * (0.66 + remaining * 0.74);
-      outline(player.x,player.y,radius,radius*0.75,color,parry ? 2.8 : 1.6,[9,4],-boss.age);
-    }
   }
 
   function drawSalvage(boss) {
@@ -497,9 +533,10 @@ export function createBossScene(game, ctx, camera) {
   function draw() {
     const boss = game.boss;
     ctx.save();
-    drawHazard(boss);
-    drawShockwave(boss);
+    const cue = bossTelegraph(boss);
+    cues.world(cue);
     drawCarrierStrike(boss);
+    if (boss.kind === 'birdKing') drawKingWind(ctx, boss, project);
     if (boss.special) drawSpecial(boss);
     const weak = boss.phase === 'vulnerable';
     const escaping = boss.phase === 'breakaway';
@@ -518,12 +555,15 @@ export function createBossScene(game, ctx, camera) {
       ? clamp(1 - (boss.time - boss.hitAt) * 3.9, 0, 1) ** 2 * (boss.elbow?.direction ?? 0) * 0.32 : 0;
     const bank = won ? -boss.age + recoil : boss.phase === 'attack' ? 0 :
       Math.sin(boss.time * 2.6) * 0.055 + Math.sin(turn * Math.PI) * side * 0.38 + recoil;
-    const ram = boss.kind === 'ram';
-    const width = ram && boss.phase === 'attack' ? boss.lanes.length * LANE_WIDTH / 7.44 :
-      lerp(1, ram ? 0.52 : 0.75, turn);
+    const width = lerp(1, 0.75, turn);
+    const yaw = boss.kind === 'carrier' ? Math.PI : turn * side * Math.PI;
+    const pose = aircraftPose(boss.x, y, boss.z, bank, width, yaw);
+    const mount = vertex => project(...pose(vertex));
+    drawHazard(boss, pose);
     if (escaping) drawBreakaway(boss, y);
     ctx.globalAlpha = won ? clamp(1 - boss.age * 1.1, 0, 1) : 1;
-    drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, boss.kind === 'carrier' ? Math.PI : turn * side * Math.PI);
+    if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
+    else drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
     if (weak) {
       const charge = boss.age / boss.duration;
       const beat = 0.5 + Math.sin(boss.age * (5 + 12 * charge ** 2)) * 0.5;
@@ -538,8 +578,10 @@ export function createBossScene(game, ctx, camera) {
       outline(point.x, point.y, point.s * (4.15 + pulse * 0.22), point.s * 1.15,
         '#ffd994', 2, [5, 6], 0);
       ctx.globalAlpha = 1;
-    } else if (boss.phase === 'warning' && boss.kind === 'missile') {
-      drawBrackets(getPlayerScreen(), getPlayerScreen().s * 0.93, '#ffc774');
+    } else if (cue?.symbol === 'laser') {
+      drawLaserEmitters(boss, mount, cue);
+    } else if (cue) {
+      drawSourceCharge(boss, cue, point);
     }
     const hit = 1 - (boss.time - boss.hitAt) / 0.42;
     if (hit > 0) {
@@ -584,43 +626,54 @@ export function createBossScene(game, ctx, camera) {
     ctx.restore();
   }
 
-  function drawSpecial(boss) {
-    const s = boss.special, info = SPECIALS[s.key];
-    const firing = boss.phase === 'specialFire';
-    const t = clamp(boss.age / boss.duration, 0, 1);
-    const progress = firing ? 1 : t;
-    const z = firing ? -t * 3 : 27 * (1 - progress);
+  function drawSourceCharge(boss, cue, point) {
+    if (boss.phase === 'inbound' || boss.phase === 'dodge' || cue.symbol === 'scout') return;
+    const mount = project(boss.x, 1.02, boss.z - 1.75);
+    const power = cueProgress(cue);
+    const color = cue.color ?? '#ffd38b';
+    const radius = clamp(point.s * (boss.kind === 'carrier' ? 0.68 : 0.48), 8, 34);
+    const offsets = boss.kind === 'carrier' ? [-1, 0, 1] : [0];
     ctx.save();
-    for (const lane of s.lanes) {
-      const x = LANE_CENTERS[lane];
-      laneBand(lane, lane, -2, 30, info.color + (firing ? '66' : '2a'), info.color, firing ? [] : [4,9]);
-      const p = project(x, s.height === 'high' ? 1.9 : 0.62, z);
-      const r = p.s * (firing ? 0.7 + t * 0.64 : 0.30 + progress * 0.27);
-      ctx.strokeStyle = info.color; ctx.lineWidth = firing ? 3.6 : 2.2;
-      ctx.shadowColor = info.color; ctx.shadowBlur = firing ? 14 : 6;
-      if (info.shape === 'mine' || info.shape === 'burst') {
-        outline(p.x,p.y,r,r*0.76,info.color,2,[3,3],boss.time);
-        for (let j=0;j<8;j++) {
-          const a=j*TAU/8 + (info.shape === 'burst' ? boss.time : 0);
-          path([{x:p.x+Math.cos(a)*r*0.45,y:p.y+Math.sin(a)*r*0.38},
-            {x:p.x+Math.cos(a)*r*1.26,y:p.y+Math.sin(a)*r}]); ctx.stroke();
-        }
-      } else if (info.shape === 'cross') {
-        const origin = LANE_CENTERS[4-lane];
-        drawAircraft('scout',lerp(origin,x,progress),0.82,z,Math.sign(origin-x)*0.36);
-        path([project(origin,0.68,27),p]); ctx.stroke();
-      } else if (info.shape === 'arc') {
-        const curl = Math.sin(progress*Math.PI) * (s.beat ? -2.6 : 2.6);
-        drawRocket(x+curl,1,z,x+curl+0.75, z+5,info.color);
-      } else if (info.shape === 'gate' || info.shape === 'wings') {
-        const side = info.shape === 'gate' ? 0 : Math.sign(2-lane)*r*0.62;
-        path([{x:p.x-r,y:p.y-r},{x:p.x+side,y:p.y+r*0.17},{x:p.x+r,y:p.y-r}]); ctx.stroke();
-      } else {
-        for (let j=0;j<3;j++) outline(p.x,p.y+j*r*0.21,r*(1-j*0.2),r*0.32,info.color,2,[8,4],boss.time+j);
-      }
+    for (const side of offsets) {
+      const x = mount.x + side * radius * 1.7;
+      ctx.beginPath();
+      ctx.arc(x, mount.y, radius * 0.67, 0, TAU);
+      ctx.fillStyle = '#101e31e0';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, mount.y, radius * 0.67, -Math.PI / 2, TAU * Math.max(0.07, power) - Math.PI / 2);
+      ctx.strokeStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 9;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, mount.y, radius * (0.16 + power * 0.17), 0, TAU);
+      ctx.fillStyle = power > 0.8 ? '#fff4ed' : color;
+      ctx.fill();
     }
     ctx.restore();
   }
 
-  return draw;
+  function drawSpecial(boss) {
+    const special = boss.special;
+    const { shape, color } = SPECIALS[special.key];
+    if (shape !== 'cross' && shape !== 'arc') return;
+    const firing = boss.phase === 'specialFire';
+    const t = clamp(boss.age / boss.duration, 0, 1);
+    const progress = firing ? 1 : t;
+    const z = firing ? -t * 3 : 29 * (1 - progress ** 1.15);
+    for (const lane of special.lanes) {
+      const x = LANE_CENTERS[lane];
+      if (shape === 'cross') {
+        const origin = LANE_CENTERS[4 - lane];
+        drawAircraft('scout', lerp(origin, x, progress), 0.82, z, Math.sign(origin - x) * 0.36);
+      } else {
+        const curl = Math.sin(progress * Math.PI) * (special.beat ? -2.6 : 2.6);
+        drawRocket(x + curl, 0.84, z, x + curl + 0.75, z + 5, color);
+      }
+    }
+  }
+
+  return { draw, drawCueOverlay: () => cues.screen(game.boss) };
 }

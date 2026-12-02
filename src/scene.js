@@ -1,3 +1,4 @@
+import { KING_CLOUD_FORM_TIME } from './bird-king.js';
 import { drawCrashPlume } from './crash-plume.js';
 import { createLandRenderer } from './land-renderer.js';
 import { drawFallbackLand } from './landscape.js';
@@ -18,7 +19,7 @@ import { drawPilotElbow } from './pilot-elbow.js';
 export function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
   const terrain = createLandRenderer(game, camera);
-  const drawBossBattle = createBossScene(game, ctx, camera);
+  const { draw: drawBossBattle, drawCueOverlay } = createBossScene(game, ctx, camera);
   const drawPanorama = createPanorama(game, ctx, project);
   const mistCanvas = document.createElement('canvas');
   const mistContext = mistCanvas.getContext('2d');
@@ -476,7 +477,7 @@ export function createScene(game, ctx, camera) {
 
   }
 
-  function drawRowObjects() {
+  function drawRowObjects(near = -Infinity, far = Infinity) {
     const objects = [];
     for (const row of game.rows) {
       const z = row.wz - game.distance;
@@ -505,6 +506,7 @@ export function createScene(game, ctx, camera) {
 
     objects.sort((a, b) => b.z - a.z);
     for (const object of objects) {
+      if (object.z < near || object.z >= far) continue;
       if (object.kind === 'cloud') drawCloudObject(object.cell, object.z);
       else if (object.kind === 'coin') drawCoin(object.coin, object.z);
       else if (object.kind === 'item') drawItem(object.item, object.z);
@@ -783,8 +785,11 @@ export function createScene(game, ctx, camera) {
     const band = obstacleBand(z);
     const height = Math.min(unit * (low ? 0.8 : 1.8), band * (low ? 0.53 : 0.9));
 
+    const age = cell.kingCloudAt !== undefined && game.boss ? game.boss.time - cell.kingCloudAt : KING_CLOUD_FORM_TIME;
+    const forming = 1 - (1 - clamp(age / KING_CLOUD_FORM_TIME, 0, 1)) ** 2.5;
+
     ctx.save();
-    ctx.globalAlpha = fogAlpha(z);
+    ctx.globalAlpha = fogAlpha(z) * forming;
     ctx.translate(base.x, base.y);
     // Keep every obstacle silhouette in the band before the next row.
     ctx.beginPath();
@@ -800,7 +805,10 @@ export function createScene(game, ctx, camera) {
     ctx.fill();
 
     if (low) drawLowCloudBody(unit, height, cell.seed, z);
-    else drawTallCloudBody(unit, height, cell.seed);
+    else {
+      if (forming < 1) ctx.scale(lerp(0.16, 1, forming), lerp(0.18, 1, forming));
+      drawTallCloudBody(unit, height, cell.seed);
+    }
     ctx.restore();
   }
 
@@ -1576,8 +1584,11 @@ export function createScene(game, ctx, camera) {
   }
 
   function drawBirdWarning() {
-    if (!game.birdWarning || (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED)) return;
-    const { row, cell } = game.birdWarning;
+    if (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED) return;
+    for (const warning of game.birdWarnings) drawBirdWarningTile(warning);
+  }
+
+  function drawBirdWarningTile({ row, cell }) {
     const z = row.wz - game.distance;
     const target = birdAt(cell, 0).x;
     if (cell.shattered || z < 0 || Math.abs(target) > TRACK_HALF) return;
@@ -1589,7 +1600,7 @@ export function createScene(game, ctx, camera) {
     ctx.strokeStyle = 'rgba(250,107,125,' + lerp(0.60, 0.76, urgency) + ')';
     ctx.lineCap = 'round';
     ctx.setLineDash([dash, dash * 0.66]);
-    ctx.lineDashOffset = -game.runSeconds * 124;
+    ctx.lineDashOffset = -(game.boss?.time ?? game.runSeconds) * 124;
     ctx.beginPath();
     // Inset the outline slightly from the edges of the destination tile.
     for (const [side, depth] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -1721,8 +1732,15 @@ export function createScene(game, ctx, camera) {
       drawParticles();
     } else {
       drawTrack();
-      if (game.boss) drawBossBattle();
-      else {
+      if (game.boss) {
+        const king = game.boss.kind === 'birdKing';
+        if (king) drawRowObjects(game.boss.z);
+        drawBossBattle();
+        if (king) {
+          drawRowObjects(-Infinity, game.boss.z);
+          drawBirdWarning();
+        }
+      } else {
         drawFinishZone();
         drawRowObjects();
         drawBirdWarning();
@@ -1740,6 +1758,7 @@ export function createScene(game, ctx, camera) {
     drawStormVeil();
     drawSpeedLines();
     drawScreenOverlay();
+    if (game.boss && game.state === STATE.PLAYING) drawCueOverlay();
   }
 
   return { buildBackground, drawDecorativeCloud, render };

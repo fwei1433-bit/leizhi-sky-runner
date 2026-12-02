@@ -115,7 +115,7 @@ function resetWorld(skipCourse = false) {
   game.particles = [];
   game.bolts = [];
   game.shockwaves = [];
-  game.birdWarning = null;
+  game.birdWarnings = [];
   game.crash = null;
   game.shake = 0;
   game.shakeX = 0;
@@ -132,7 +132,7 @@ function changeLane(dir) {
   const next = clamp(game.player.targetLane + dir, 0, LANE_COUNT - 1);
   if (next === game.player.targetLane) return;
   if (game.boss && bossScoutElbow(game.boss, game.player, next)) {
-    sound.coin();
+    sound.elbow();
     game.shake = 4;
     updateHud();
   }
@@ -157,6 +157,7 @@ function tryDefense() {
   if (game.boss) {
     const result = bossParry(game.boss, game.player);
     if (result === 'parry') {
+      sound.elbow();
       sound.defense();
       if (game.boss.perfectParry) sound.tone(1080,0.25,'sine',0.11,650,0.04);
     }
@@ -171,12 +172,12 @@ function tryDefense() {
   updateLightningHud();
 }
 
-function tryBossAction() {
+function tryBossAction(fromKeyboard = false) {
   if (game.state !== STATE.PLAYING || !game.boss || dom.bossAction.hidden) return;
   const result = bossAction(game.boss, game.player);
   if (!result) return;
   if (result === 'launch') sound.defense();
-  else sound.noise(0.23, 0.055, 620, 'bandpass');
+  else if (!fromKeyboard) sound.elbow();
   updateHud();
 }
 
@@ -305,7 +306,7 @@ function beginRun(replayRoute = false) {
 
 function enterBoss() {
   game.boss = createBoss(game.level.number);
-  sound.playBossMusic(game.boss.kind);
+  sound.playBossMusic(game.boss.kind === 'birdKing' ? 'ram' : game.boss.kind);
   game.state = STATE.PLAYING;
   game.rows = [];
   game.track = null;
@@ -324,7 +325,7 @@ function enterBoss() {
   game.camX = 0;
   game.viewOffsetX = 0;
   game.viewHorizon = game.horizonBase;
-  game.birdWarning = null;
+  game.birdWarnings = [];
   game.particles = [];
   game.bolts = [];
   game.shockwaves = [];
@@ -742,7 +743,7 @@ function checkRowCollisions(previousX, previousY) {
 }
 
 function updateBirds(previousX) {
-  game.birdWarning = null;
+  game.birdWarnings = [];
   for (const row of game.rows) {
     const z = row.wz - game.distance;
     if (z < 0 || z > BIRD_ATTACK_DISTANCE) continue;
@@ -753,7 +754,7 @@ function updateBirds(previousX) {
       const fraction = step > 0 ? clamp((row.wz - BIRD_ATTACK_DISTANCE - game.prevDistance) / step, 0, 1) : 1;
       cell.flightDirection = birdDirection(cell.lane, lerp(previousX, game.player.x, fraction));
     }
-    game.birdWarning ??= { row, cell };
+    if (game.boss?.kind === 'birdKing' || game.birdWarnings.length === 0) game.birdWarnings.push({ row, cell });
   }
 }
 
@@ -806,9 +807,21 @@ function updateBossFight(dt) {
   game.prevDistance = game.distance;
   game.distance += game.speed * dt;
   game.invuln = Math.max(0, game.invuln - dt);
+  const { x: previousX, y: previousY } = game.player;
   updatePlayer(dt);
   const boss = game.boss;
-  const event = advanceBoss(boss, dt, game.player, game.speed);
+  const event = advanceBoss(boss, dt, game.player, game.speed, previousX);
+  if (boss.kind === 'birdKing') {
+    if (boss.kingRows.length) {
+      for (const { depth, ...row } of boss.kingRows) game.rows.push({ ...row, wz: game.distance + depth });
+      boss.kingRows.length = 0;
+    }
+    game.rows = game.rows.filter(row => row.wz > game.distance - 8);
+    updateBirds(previousX);
+    checkRowCollisions(previousX, previousY);
+    const wind = boss.kingAttack?.kind === 'tornado';
+    game.weather.blend = damp(game.weather.blend, wind ? 0.67 : 0, 2, dt);
+  }
   if (event === 'scoutCollision') {
     playBattleHit(sound, event);
     startCrash(impactReason(event));
@@ -816,6 +829,19 @@ function updateBossFight(dt) {
     damageHalf(impactReason(event), null, event);
   }
   switch (event) {
+    case 'kingCue':
+      if (boss.kingAttack.kind === 'flock') {
+        sound.tone(615, 0.66, 'triangle', 0.13, -390);
+        sound.tone(1040, 0.48, 'sine', 0.055, -280, 0.08);
+      } else {
+        sound.noise(0.6, 0.1, 950, 'bandpass');
+      }
+      break;
+    case 'kingTornadoBeat':
+    case 'kingCloudBeat':
+    case 'kingRelease':
+      if (boss.kingAttack.kind !== 'flock') sound.noise(0.83, 0.14, 670, 'lowpass');
+      break;
     case 'specialWarning':
       sound.tone(295 + boss.special.beat * 83,0.17,'triangle',0.09,185);
       break;
@@ -829,20 +855,14 @@ function updateBossFight(dt) {
       sound.tone(boss.kind === 'laser' && boss.salvo % 2 ? 545 : 325, 0.17, 'triangle', 0.11, 170);
       break;
     case 'fire':
+    case 'laserCollision':
       playBossDischarge(sound, boss.kind);
-      break;
-    case 'shockWarning':
-      sound.tone(174, 0.23, 'triangle', 0.13, -45);
-      sound.tone(460, 0.16, 'triangle', 0.14, 400, Math.max(0, boss.duration - 0.46));
       break;
     case 'dodgeFire':
       sound.noise(0.18, 0.075, 530, 'bandpass');
       break;
     case 'lock':
       sound.tone(690, 0.135, 'square', 0.05, 135);
-      break;
-    case 'reflectImpact':
-      sound.hit();
       break;
     case 'carrierWarning':
       sound.tone(360, 0.12, 'sine', 0.12, 240);
