@@ -8,7 +8,6 @@ export const CLOUD_LENGTH = 5;
 export const KING_CLOUD_PATCHES = 4;
 const CLOUD_START = 57;
 export const KING_CLOUD_FORM_TIME = 0.64;
-const CLOUD_WIDTHS = [[3, 4, 3, 4], [3, 3, 4, 3]];
 
 export function chooseKingPatterns(random) {
   const pool = KING_PATTERNS.slice();
@@ -20,7 +19,7 @@ export function kingTier(boss) {
   return clamp(boss.maxHp - boss.hp, 0, 3);
 }
 
-export function createKingAttack(kind, tier, random, x = 0, z = 34) {
+export function createKingAttack(kind, tier, random, x = 0, z = 34, lastCloudWidth = 0) {
   if (kind === 'flock') {
     const count = [10, 13, 17, 20][tier];
     const spacing = 6.9 / count;
@@ -37,7 +36,11 @@ export function createKingAttack(kind, tier, random, x = 0, z = 34) {
     return { kind, windup: 1.08, flock, released: 0 };
   }
   if (kind === 'clouds') {
-    const widths = CLOUD_WIDTHS[Math.floor(random() * CLOUD_WIDTHS.length)];
+    let previous = lastCloudWidth;
+    const widths = Array.from({ length: KING_CLOUD_PATCHES }, () => {
+      previous = previous !== 4 && random() < 0.5 ? 4 : 3;
+      return previous;
+    });
     const gap = [5, 4, 4, 3][tier];
     return {
       kind, windup: 1.24, widths, gap, leftFirst: random() < 0.5, traveled: 0,

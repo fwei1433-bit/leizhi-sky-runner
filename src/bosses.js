@@ -79,7 +79,7 @@ export function createBoss(number, random = Math.random) {
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
     salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
-    kingAttack: null, kingCursor: 0, kingPatterns: [], kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
+    kingAttack: null, kingCursor: 0, kingPatterns: [], kingLastCloudWidth: 0, kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
   };
 }
@@ -133,7 +133,9 @@ function startRound(boss, player) {
 }
 
 function startKingPattern(boss) {
-  boss.kingAttack = createKingAttack(boss.kingPatterns[boss.kingCursor], kingTier(boss), boss.random, boss.x, boss.z);
+  const kind = boss.kingPatterns[boss.kingCursor];
+  boss.kingAttack = createKingAttack(kind, kingTier(boss), boss.random, boss.x, boss.z, boss.kingLastCloudWidth);
+  if (kind === 'clouds') boss.kingLastCloudWidth = boss.kingAttack.widths.at(-1);
   phase(boss, 'kingWindup', boss.kingAttack.windup);
   return 'kingCue';
 }

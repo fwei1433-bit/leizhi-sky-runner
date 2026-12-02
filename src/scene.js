@@ -1,4 +1,4 @@
-import { drawSummonedCloud } from './bird-king-art.js';
+import { KING_CLOUD_FORM_TIME } from './bird-king.js';
 import { drawCrashPlume } from './crash-plume.js';
 import { createLandRenderer } from './land-renderer.js';
 import { drawFallbackLand } from './landscape.js';
@@ -785,17 +785,11 @@ export function createScene(game, ctx, camera) {
     const band = obstacleBand(z);
     const height = Math.min(unit * (low ? 0.8 : 1.8), band * (low ? 0.53 : 0.9));
 
-    if (cell.kingCloudAt !== undefined && game.boss) {
-      ctx.save();
-      ctx.globalAlpha = fogAlpha(z);
-      ctx.translate(base.x, base.y);
-      drawSummonedCloud(ctx, unit, height, cell.seed, game.boss.time - cell.kingCloudAt);
-      ctx.restore();
-      return;
-    }
+    const age = cell.kingCloudAt !== undefined && game.boss ? game.boss.time - cell.kingCloudAt : KING_CLOUD_FORM_TIME;
+    const forming = 1 - (1 - clamp(age / KING_CLOUD_FORM_TIME, 0, 1)) ** 2.5;
 
     ctx.save();
-    ctx.globalAlpha = fogAlpha(z);
+    ctx.globalAlpha = fogAlpha(z) * forming;
     ctx.translate(base.x, base.y);
     // Keep every obstacle silhouette in the band before the next row.
     ctx.beginPath();
@@ -811,7 +805,10 @@ export function createScene(game, ctx, camera) {
     ctx.fill();
 
     if (low) drawLowCloudBody(unit, height, cell.seed, z);
-    else drawTallCloudBody(unit, height, cell.seed);
+    else {
+      if (forming < 1) ctx.scale(lerp(0.16, 1, forming), lerp(0.18, 1, forming));
+      drawTallCloudBody(unit, height, cell.seed);
+    }
     ctx.restore();
   }
 

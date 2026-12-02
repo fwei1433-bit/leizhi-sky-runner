@@ -124,50 +124,6 @@ function drawHead(ctx, turn, cry) {
   ctx.restore();
 }
 
-const cloudSprites = [];
-
-function cloudSprite(index) {
-  if (cloudSprites[index]) return cloudSprites[index];
-  const canvas = document.createElement('canvas');
-  canvas.width = 136;
-  canvas.height = 112;
-  const paint = canvas.getContext('2d');
-  const clouds = [
-    [41, 77, 31, 18], [91, 75, 31, 22], [69, 65, 42, 28], [61, 48, 30, 25],
-    [88, 42, 23, 21], [69, 33, 28, 22], [43, 61, 24, 20], [106, 60, 19, 17]
-  ];
-  for (const [i, [rawX, rawY, rx, ry]] of clouds.entries()) {
-    const x = rawX + Math.sin(index * 5.1 + i * 3.7) * 6;
-    const y = rawY + Math.cos(index * 2.4 + i * 2.1) * 4;
-    paint.save();
-    paint.translate(x, y);
-    paint.scale(1, ry / rx);
-    const grad = paint.createRadialGradient(-rx * 0.18, -rx * 0.32, rx * 0.1, 0, 0, rx);
-    const cap = i >= 3;
-    grad.addColorStop(0, cap ? '#f3fbff' : '#c1d8e8');
-    grad.addColorStop(0.42, cap ? '#bfd5e7' : '#91b1ca');
-    grad.addColorStop(0.76, cap ? '#7d9bb7d9' : '#4c688ed9');
-    grad.addColorStop(1, '#607d9f00');
-    paint.fillStyle = grad;
-    paint.fillRect(-rx, -rx, rx * 2, rx * 2);
-    paint.restore();
-  }
-  cloudSprites[index] = canvas;
-  return canvas;
-}
-
-export function drawSummonedCloud(ctx, unit, height, seed, age) {
-  const t = clamp(age / KING_CLOUD_FORM_TIME, 0, 1);
-  const grow = 1 - (1 - t) ** 2.5;
-  const width = unit * lerp(0.27, 1.87, grow);
-  const tall = height * lerp(0.18, 1.12, grow);
-  const drift = (1 - grow) * unit * 0.26 * Math.sin(seed * TAU);
-  ctx.save();
-  ctx.globalAlpha *= grow;
-  ctx.drawImage(cloudSprite(Math.floor(seed * 6)), -width / 2 + drift, -tall, width, tall * 1.09);
-  ctx.restore();
-}
-
 function wingStroke(time) {
   const raised = -0.94;
   if (time < -0.13) return raised * clamp((time + 0.44) / 0.31, 0, 1) ** 0.65;

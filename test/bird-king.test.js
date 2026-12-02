@@ -40,7 +40,7 @@ test('four high-cloud patches each have five rows and alternate sides', () => {
         assert.equal(row.cells.length, attack.widths[Math.floor(index / 5)]);
         assert.ok(row.cells.every(cell => cell.type === 'tall'));
       }
-      assert.deepEqual(attack.widths, roll < 0.5 ? [3, 4, 3, 4] : [3, 3, 4, 3]);
+      assert.ok(attack.widths.every(width => width === 3 || width === 4));
       assert.ok(attack.widths.every((width, i) => width !== 4 || attack.widths[i - 1] !== 4));
       const firstLanes = [0, 5, 10, 15].map(index => {
         const lanes = rows[index].cells.map(cell => cell.lane);
@@ -53,6 +53,21 @@ test('four high-cloud patches each have five rows and alternate sides', () => {
       assert.equal(left, roll < 0.5);
     }
   }
+});
+
+test('cloud width sampling covers every sequence without adjacent four-wide patches', () => {
+  let seed = 98;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const sequences = new Set();
+  let previous = 0;
+  for (let i = 0; i < 160; i++) {
+    const attack = createKingAttack('clouds', 2, random, 0, 34, previous);
+    assert.ok(attack.widths.every((width, index) =>
+      width !== 4 || (index === 0 ? previous : attack.widths[index - 1]) !== 4));
+    sequences.add(attack.widths.join(''));
+    previous = attack.widths.at(-1);
+  }
+  assert.equal(sequences.size, 8);
 });
 
 test('the second cloud wingbeat releases later without changing the world-space gap', () => {
