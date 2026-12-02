@@ -26,7 +26,7 @@ function evadeSpecial(boss, player) {
 
 test('each new manoeuvre has a valid response and its own impact cue', () => {
   const names = new Set();
-  for (const kind of ['laser','missile','ram','carrier']) for (let sequence=0;sequence<2;sequence++) {
+  for (const kind of ['laser','ram','carrier']) for (let sequence=0;sequence<2;sequence++) {
     for (let origin=0;origin<5;origin++) {
       const s = makeSpecial(kind, sequence, origin);
       names.add(s.key);
@@ -38,7 +38,7 @@ test('each new manoeuvre has a valid response and its own impact cue', () => {
       }
     }
   }
-  assert.equal(names.size,8);
+  assert.equal(names.size,6);
 });
 
 function avoidLanes(boss, player) {
@@ -189,70 +189,90 @@ test('jumping or losing the side-by-side position before contact causes a whiff'
   assert.equal(bossAction(boss, player), null);
 });
 
-test('only the first missile can be parried, with low and single-lane followups', () => {
-  const boss = createBoss(10, () => 0.4);
-  const player = { x: 0 };
+test('an incoming missile can curve before lock, then holds its lane even after the player moves', () => {
+  const boss = createBoss(10);
+  const player = { x: 0, y: 0 };
   advanceUntil(boss, player, () => boss.phase === 'inbound');
   assert.equal(bossParry(boss, player), 'early');
-  advanceUntil(boss, player, () => bossCanParry(boss));
-  assert.equal(bossParry(boss, player), 'parry');
-  assert.equal(boss.missile.kind, 'reflected');
-  advanceUntil(boss, player, () => boss.phase === 'dodge' && boss.missile.locked);
-  assert.equal(boss.hp, boss.maxHp);
+  advanceUntil(boss, player, () => boss.age > 0.34);
+  assert.ok(Math.abs(boss.missile.x) > 0.75, 'missile did not curve out of its launch lane');
+  player.x = LANE_CENTERS[3];
+  advanceUntil(boss, player, () => bossCanParry(boss, player));
+  const lockedX = boss.missile.x;
+  assert.equal(lockedX, player.x);
+  player.x = LANE_CENTERS[1];
   assert.equal(bossParry(boss, player), null);
-  assert.equal(boss.lanes.length, 1);
-  const laneBefore = boss.lanes[0];
-  player.x = LANE_CENTERS.find((_, lane) => lane !== laneBefore);
-  advanceUntil(boss, player, () => boss.phase === 'dodge' && boss.missile.kind === 'lowPair' && boss.missile.locked);
-  assert.equal(boss.lanes.length, 2);
+  while (boss.phase === 'inbound') {
+    assert.equal(boss.missile.x, lockedX);
+    assert.notEqual(advanceBoss(boss, step, player), 'missileCollision');
+  }
+  assert.equal(boss.phase, 'dodgeWarning');
+  assert.equal(boss.hp, 4);
+});
+
+test('only the return crossing damages the missile boss and red missiles can only hurt the player', () => {
+  const boss = createBoss(10);
+  const player = { x: LANE_CENTERS[1], y: 0 };
+  advanceUntil(boss, player, () => bossCanParry(boss, player));
+  const { x, z } = boss.missile;
+  assert.equal(bossParry(boss, player), 'parry');
+  assert.equal(boss.missile.x, x);
+  assert.equal(boss.missile.z, z);
+  player.x = LANE_CENTERS[3];
+  for (let i = 0; i < 20; i++) {
+    assert.equal(boss.missile.x, x);
+    assert.equal(advanceBoss(boss, step, player), null);
+    assert.equal(boss.hp, 4, 'parry was counted before the rocket arrived');
+  }
+  advanceUntil(boss, player, () => boss.hp === 3);
+  assert.equal(boss.missileResult, 'hit');
+  assert.equal(boss.phase, 'dodgeWarning');
+  advanceUntil(boss, player, () => boss.phase === 'dodge' && boss.missile.locked);
+  assert.equal(bossParry(boss, player), null);
+  let hit;
+  while (boss.phase === 'dodge') hit = advanceBoss(boss, step, player);
+  assert.equal(hit, 'dodgeCollision');
+  advanceUntil(boss, player, () => boss.phase === 'dodge' && boss.missile.kind === 'low' && boss.missile.locked);
   assert.equal(bossParry(boss, player), null);
   player.y = 1.8;
-  advanceUntil(boss, player, () => boss.hp === boss.maxHp - 1);
-  advanceUntil(boss, player, () => boss.phase === 'inbound');
-  let hit;
-  while (boss.phase === 'inbound') hit = advanceBoss(boss, step, player);
-  assert.equal(hit, 'missileCollision');
-  assert.equal(boss.special.key, 'boomerang');
-  advanceUntil(boss, player, () => boss.phase === 'salvoEnd');
-  assert.equal(boss.hp, boss.maxHp - 1);
-  assert.equal(boss.reflectedHit, false);
-});
-
-test('late parry awards two points of damage only after both follow-up missiles miss', () => {
-  const boss=createBoss(10, () => 0.46);
-  const player={x:0,y:0};
-  advanceUntil(boss,player,()=>bossCanParry(boss) && boss.duration-boss.age < 0.15);
-  assert.equal(bossParry(boss,player),'parry');
-  assert.equal(boss.perfectParry,true);
-  advanceUntil(boss,player,()=>boss.phase==='dodge' && boss.missile.locked);
-  player.x=LANE_CENTERS.find((_,lane)=>!boss.lanes.includes(lane));
-  advanceUntil(boss,player,()=>boss.phase==='dodge' && boss.missile.kind==='lowPair' && boss.missile.locked);
-  assert.equal(boss.hp,boss.maxHp);
-  player.y=1.8;
-  advanceUntil(boss,player,()=>boss.phase==='retreat');
-  assert.equal(boss.hp,boss.maxHp-2);
-});
-
-test('a red missile hit costs the perfect bonus and the salvo still ends', () => {
-  const boss = createBoss(10, () => 0.9);
-  boss.hp = 2;
-  const player = { x: 0, y: 0 };
-  advanceUntil(boss, player, () => bossCanParry(boss) && boss.duration - boss.age < 0.15);
-  assert.equal(bossParry(boss, player), 'parry');
-  const hits = [];
-  const followups = [];
-  for (let i = 0; i < 450 && boss.phase !== 'salvoEnd'; i++) {
-    if (boss.phase === 'dodge' && !followups.includes(boss.salvo)) followups.push(boss.salvo);
-    if (boss.phase === 'dodge' && boss.missile.locked && boss.salvo > 1) player.y = 1.8;
-    const result = advanceBoss(boss, step, player);
-    if (result === 'dodgeCollision') hits.push(boss.salvo);
-  }
-  assert.deepEqual(followups, [1, 2]);
-  assert.equal(hits.length, 1);
-  assert.equal(boss.hp, 2);
+  while (boss.phase === 'dodge') assert.notEqual(advanceBoss(boss, step, player), 'lowMissileCollision');
   assert.equal(boss.phase, 'salvoEnd');
-  advanceUntil(boss, player, () => boss.phase === 'retreat');
-  assert.equal(boss.hp, 1);
+  assert.equal(boss.hp, 3);
+});
+
+test('when the boss changes lanes a straight return misses, a perfect parry can arrive before the turn', () => {
+  for (const perfect of [false, true]) {
+    const boss = createBoss(10);
+    boss.round = 1; // Begins on the second, evasive round.
+    const player = { x: 0, y: 0 };
+    advanceUntil(boss, player, () => bossCanParry(boss, player) &&
+      (!perfect || boss.duration - boss.age < 0.15));
+    assert.equal(bossParry(boss, player), 'parry');
+    const x = boss.missile.x;
+    while (boss.phase === 'reflecting') {
+      assert.equal(boss.missile.x, x);
+      advanceBoss(boss, step, player);
+    }
+    assert.equal(boss.missileResult, perfect ? 'hit' : 'miss');
+    assert.equal(boss.hp, perfect ? 2 : 4);
+    if (!perfect) assert.ok(Math.abs(boss.x - x) > 1.0);
+  }
+});
+
+test('dodging all three incoming missiles without parrying never hurts the boss', () => {
+  const boss = createBoss(10);
+  const player = { x: 0, y: 0 };
+  const locked = new Set();
+  for (let i = 0; i < 530 && boss.phase !== 'salvoEnd'; i++) {
+    if (boss.missile?.locked) {
+      locked.add(boss.salvo);
+      player.x = LANE_CENTERS[boss.lanes[0] === 0 ? 1 : 0];
+    }
+    assert.ok(!advanceBoss(boss, step, player)?.endsWith('Collision'));
+  }
+  assert.deepEqual([...locked], [0, 1, 2]);
+  assert.equal(boss.phase, 'salvoEnd');
+  assert.equal(boss.hp, boss.maxHp);
 });
 
 test('scouts must be elbowed from an adjacent lane and three parts buy one shot', () => {

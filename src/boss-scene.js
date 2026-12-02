@@ -196,8 +196,36 @@ function makeAircraft(kind) {
   return { triangles };
 }
 
+function makeRocket(accent) {
+  const triangles = [];
+  hull(triangles, [[-1.64, 0, 0], [-1.44, 0.10, 0.10], [-1.12, 0.24, 0.24],
+    [-0.81, 0.29, 0.29]], accent);
+  hull(triangles, [[-0.81, 0.29, 0.29], [-0.39, 0.29, 0.29], [0.68, 0.25, 0.25],
+    [0.91, 0.23, 0.23]], metal);
+  hull(triangles, [[-0.42, 0.292, 0.292], [-0.27, 0.29, 0.29]], accent);
+  hull(triangles, [[0.87, 0.235, 0.235], [1.14, 0.21, 0.21],
+    [1.18, 0.17, 0.17], [1.18, 0.04, 0.04]], navy);
+  for (let i = 0; i < 4; i++) {
+    const angle = Math.PI * (0.25 + i * 0.5);
+    const fin = (radius, z, side) => [radius * Math.cos(angle) - side * Math.sin(angle),
+      radius * Math.sin(angle) + side * Math.cos(angle), z];
+    const profile = [[0.23, 0.25], [0.67, 0.83], [0.62, 1.08], [0.21, 0.99]];
+    const front = profile.map(([r, z]) => fin(r, z, 0.045));
+    const back = profile.map(([r, z]) => fin(r, z, -0.045));
+    face(triangles, front, accent);
+    face(triangles, back, accent);
+    for (let edge = 0; edge < profile.length; edge++) {
+      const next = (edge + 1) % profile.length;
+      face(triangles, [front[edge], front[next], back[next], back[edge]], navy);
+    }
+  }
+  return { triangles };
+}
+
 const aircraft = Object.fromEntries(['laser', 'missile', 'ram', 'carrier', 'scout']
   .map(kind => [kind, makeAircraft(kind)]));
+aircraft.rocket = makeRocket(vermilion);
+aircraft.reflectedRocket = makeRocket(teal);
 
 export function meleeWingPoint(kind, x, z, direction) {
   return [x - direction * 1.93, kind === 'ram' ? 1.11 : 0.94, z - (kind === 'ram' ? 0.24 : 0.87)];
@@ -412,60 +440,51 @@ export function createBossScene(game, ctx, camera) {
     ctx.globalAlpha = 1;
   }
 
-  function drawRocket(x, y, z, tailX, tailZ, color) {
-    const p = project(x, y, z);
-    const tail = project(tailX, y + 0.08, tailZ);
-    const r = clamp(p.s * 0.18, 3.6, 13);
-    const exhaust = ctx.createLinearGradient(p.x, p.y, tail.x, tail.y + 0.01);
-    exhaust.addColorStop(0, color);
+  function drawRocket(x, y, z, tailX, tailZ, color, reflected) {
+    const yaw = Math.atan2(tailX - x, tailZ - z);
+    const length = 5 + Math.sin(game.worldTime * 56) * 0.45;
+    const base = project(x + Math.sin(yaw) * 1.05, y, z + Math.cos(yaw) * 1.05);
+    const tail = project(x + Math.sin(yaw) * length, y + 0.06, z + Math.cos(yaw) * length);
+    const exhaust = ctx.createLinearGradient(base.x, base.y, tail.x, tail.y + 0.01);
+    exhaust.addColorStop(0, '#fff9d7');
+    exhaust.addColorStop(0.25, color);
     exhaust.addColorStop(1, '#ffffff00');
+    ctx.save();
     ctx.lineCap = 'round';
-    path([p, tail]);
-    ctx.strokeStyle = exhaust;
-    ctx.lineWidth = r * 1.55;
-    ctx.stroke();
-    ctx.fillStyle = '#fff9ea';
     ctx.shadowColor = color;
-    ctx.shadowBlur = r * 2.5;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r, 0, TAU);
-    ctx.fill();
-    ctx.shadowBlur = 0;
+    ctx.shadowBlur = 12;
+    path([base, tail]);
+    ctx.strokeStyle = exhaust;
+    ctx.lineWidth = Math.max(2.2, base.s * 0.30);
+    ctx.stroke();
+    ctx.restore();
+    drawAircraft(reflected ? 'reflectedRocket' : 'rocket', x, y, z, 0, 1, yaw);
   }
 
   function drawMissile(boss) {
     const missile = boss.missile;
     if (!missile) return;
-    if (boss.phase === 'dodge') {
-      const { locked, z, kind } = missile;
-      const progress = clamp(boss.age / boss.duration, 0, 1);
-      const color = locked ? '#ff735e' : '#ffb088';
-      for (const lane of boss.lanes) {
-        const x = LANE_CENTERS[lane];
-        laneBand(lane, lane, -3, z + 1, locked ? '#ff574d48' : '#ff886e2b', color, locked ? [] : [4, 7]);
-        const marker = project(x, 0.09, 0);
-        const r = Math.max(6, marker.s * 0.27);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = locked ? 3 : 1.8;
-        path([{x: marker.x, y: marker.y - r / 2}, {x: marker.x + r, y: marker.y},
-          {x: marker.x, y: marker.y + r / 2}, {x: marker.x - r, y: marker.y}, {x: marker.x, y: marker.y - r / 2}]);
-        ctx.stroke();
-        const y = kind === 'lowPair' ? 0.35 : 1.13;
-        drawRocket(lerp(missile.x, x, Math.min(1, progress * 3.25)), y, z,
-          lerp(missile.x, x, Math.max(0, progress * 3.25 - 0.29)), z + 6, color);
-      }
-      return;
-    }
     const incoming = missile.kind === 'incoming';
-    const parry = incoming && bossCanParry(boss);
+    const reflected = missile.kind === 'reflected';
+    const approaching = incoming || boss.phase === 'dodge';
+    const parry = incoming && bossCanParry(boss, game.player);
     const remaining = boss.duration - boss.age;
-    const color = incoming && !parry ? '#ffb654' : incoming && remaining <= 0.16 ? '#ffdc70' : '#7cefff';
-    drawRocket(missile.x, 0.94, missile.z, missile.x, missile.z + (incoming ? 7.5 : -7.5), color);
+    const color = approaching ? incoming ? (parry ? remaining <= 0.16 ? '#ffdc70' : '#7cefff' : '#ffb654') :
+      (missile.locked ? '#ff735e' : '#ffb088') : '#7cefff';
+    if (approaching) {
+      const lane = boss.lanes[0];
+      laneBand(lane, lane, -2, missile.z + 1, color + (missile.locked ? '48' : '20'), color, missile.locked ? [] : [4, 7]);
+    }
+    const tailX = missile.previousX ?? missile.x;
+    const direction = approaching ? 1 : -1;
+    const tailZ = missile.previousZ === undefined || missile.previousZ === missile.z
+      ? missile.z + direction : missile.previousZ;
+    drawRocket(missile.x, missile.y ?? 0.94, missile.z, tailX, tailZ, color, reflected);
     if (incoming) {
-      const player = getPlayerScreen();
-      drawBrackets(player, player.s * (parry ? 0.90 : 0.87 + 0.1 * Math.sin(boss.age * 13)), color);
-      const radius = player.s * (0.66 + remaining * 0.74);
-      outline(player.x,player.y,radius,radius*0.75,color,parry ? 2.8 : 1.6,[9,4],-boss.age);
+      const mark = project(LANE_CENTERS[boss.lanes[0]], game.player.y + 0.56, 0);
+      drawBrackets(mark, mark.s * 0.9, color);
+      const radius = mark.s * (0.66 + remaining * 0.74);
+      outline(mark.x, mark.y, radius, radius * 0.75, color, parry ? 2.8 : 1.6, [9, 4], -boss.age);
     }
   }
 
@@ -598,10 +617,10 @@ export function createBossScene(game, ctx, camera) {
       const r = p.s * (firing ? 0.7 + t * 0.64 : 0.30 + progress * 0.27);
       ctx.strokeStyle = info.color; ctx.lineWidth = firing ? 3.6 : 2.2;
       ctx.shadowColor = info.color; ctx.shadowBlur = firing ? 14 : 6;
-      if (info.shape === 'mine' || info.shape === 'burst') {
+      if (info.shape === 'burst') {
         outline(p.x,p.y,r,r*0.76,info.color,2,[3,3],boss.time);
         for (let j=0;j<8;j++) {
-          const a=j*TAU/8 + (info.shape === 'burst' ? boss.time : 0);
+          const a=j*TAU/8 + boss.time;
           path([{x:p.x+Math.cos(a)*r*0.45,y:p.y+Math.sin(a)*r*0.38},
             {x:p.x+Math.cos(a)*r*1.26,y:p.y+Math.sin(a)*r}]); ctx.stroke();
         }
@@ -609,9 +628,6 @@ export function createBossScene(game, ctx, camera) {
         const origin = LANE_CENTERS[4-lane];
         drawAircraft('scout',lerp(origin,x,progress),0.82,z,Math.sign(origin-x)*0.36);
         path([project(origin,0.68,27),p]); ctx.stroke();
-      } else if (info.shape === 'arc') {
-        const curl = Math.sin(progress*Math.PI) * (s.beat ? -2.6 : 2.6);
-        drawRocket(x+curl,1,z,x+curl+0.75, z+5,info.color);
       } else if (info.shape === 'gate' || info.shape === 'wings') {
         const side = info.shape === 'gate' ? 0 : Math.sign(2-lane)*r*0.62;
         path([{x:p.x-r,y:p.y-r},{x:p.x+side,y:p.y+r*0.17},{x:p.x+r,y:p.y-r}]); ctx.stroke();

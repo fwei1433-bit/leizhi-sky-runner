@@ -15,6 +15,9 @@ export function createAudio(dom) {
   const crashData = fetch(document.getElementById('crashEffect').src)
     .then(response => response.ok ? response.arrayBuffer() : null)
     .catch(() => null);
+  const elbowClips = document.getElementById('elbowClips').content.querySelectorAll('audio');
+  const elbowBuffers = [];
+  let activeElbow = null;
   let musicVolume = MUSIC_LEVEL;
   music.volume = musicVolume;
   let musicGain = null;
@@ -47,6 +50,15 @@ export function createAudio(dom) {
     rotorSource.stop(); rotorSource.disconnect(); rotorSource=null;
   }
 
+  function stopElbow() {
+    if (!activeElbow) return;
+    const { source, gain } = activeElbow;
+    activeElbow = null;
+    const now = sound.ac.currentTime;
+    gain.gain.setTargetAtTime(0, now, 0.008);
+    source.stop(now + 0.035);
+  }
+
   const sound = {
     ac: null,
     master: null,
@@ -76,6 +88,13 @@ export function createAudio(dom) {
           .then(data => data && this.ac.decodeAudioData(data))
           .then(buffer => { crashBuffer = buffer; })
           .catch(() => {});
+        for (const clip of elbowClips) {
+          fetch(clip.getAttribute('src'))
+            .then(response => response.ok ? response.arrayBuffer() : null)
+            .then(data => data && this.ac.decodeAudioData(data))
+            .then(buffer => { if (buffer) elbowBuffers.push(buffer); })
+            .catch(() => {});
+        }
         try {
           const gain = this.ac.createGain();
           gain.gain.value = MUSIC_LEVEL * dom.musicLevel.valueAsNumber / 10;
@@ -143,6 +162,7 @@ export function createAudio(dom) {
 
     pauseMusic(reset = false) {
       stopRotor();
+      stopElbow();
       cancelAnimationFrame(fadeFrame);
       fadeFrame = 0;
       music.pause();
@@ -202,6 +222,7 @@ export function createAudio(dom) {
     },
     crashFall() {
       stopRotor();
+      stopElbow();
       if (!music.paused) {
         const start = performance.now();
         const initialVolume = music.volume;
@@ -274,6 +295,26 @@ export function createAudio(dom) {
       this.noise(0.3, 0.12, 2400, 'highpass');
       this.tone(920, 0.28, 'triangle', 0.04, -300);
       this.tone(460, 0.2, 'sine', 0.035, -150);
+    },
+    elbow() {
+      if (!this.ready || this.muted) return;
+      stopElbow();
+      if (!elbowBuffers.length) {
+        this.noise(0.23, 0.055, 620, 'bandpass');
+        return;
+      }
+      const source = this.ac.createBufferSource();
+      const gain = this.ac.createGain();
+      source.buffer = elbowBuffers[Math.floor(Math.random() * elbowBuffers.length)];
+      source.connect(gain);
+      gain.connect(this.effectsGain);
+      activeElbow = { source, gain };
+      source.onended = () => {
+        source.disconnect();
+        gain.disconnect();
+        if (activeElbow?.source === source) activeElbow = null;
+      };
+      source.start();
     },
     boost() {
       this.noise(0.75, 0.15, 1600, 'bandpass');
