@@ -1106,6 +1106,82 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
 "use strict";
 const modules = Object.create(null);
 
+modules["config.js"] = (() => {
+const LANE_COUNT = 5;
+const LANE_WIDTH = 2.5;
+const TRACK_HALF = LANE_COUNT * LANE_WIDTH / 2;
+const LANE_CENTERS = Array.from({ length: LANE_COUNT }, (_, i) => -TRACK_HALF + LANE_WIDTH * (i + 0.5));
+const CAM_DIST = 9.4;
+const PITCH = 0.46;
+const ROW_GAP = 5.6;
+const BIRD_ENTRY_DISTANCE = ROW_GAP * 9;
+const BIRD_ATTACK_DISTANCE = ROW_GAP * 2;
+const RENDER_Z = 128;
+const VIEW_AHEAD = 150;
+const JUMP_VELOCITY = 9.9;
+const GRAVITY = 23.5;
+const LOW_CLEAR_HEIGHT = 0.82;
+const HIGH_CLEAR_HEIGHT = 1.42;
+const LEVEL_SECONDS = 60;
+const LEVEL_COUNT = 20;
+const RECOVERY_TIME = 4.2;
+const INVULN_TIME = 1.05;
+const MAX_HP = 2;
+const MAGNET_TIME = 30;
+const SHIELD_TIME = 30;
+const BOOST_TIME = 5;
+const ROTOR_START_TIME = 0.45;
+const TAKEOFF_TIME = 2.85;
+const TAKEOFF_HEIGHT = 20;
+const CRASH_DIVE_TIME = 2.0;
+const DIFFICULTIES = Object.freeze({
+  starter: {
+    key: 'starter', name: '新手', tag: '入门练习', severity: 0,
+    itemFactor: 1.38, baseSpeed: 16, maxSpeed: 25, timeToMaxSpeed: 180,
+    obstacleFactor: 0.48, laneChangeChance: 0.4, birdStart: 200, birdGap: 94, stormStart: 13,
+    fatalTallCloud: false, summary: '低速起飞，沿途有连续障碍'
+  },
+  easy: {
+    key: 'easy', name: '悠闲', tag: '轻松巡航',
+    severity: 0.24, itemFactor: 1.26,
+    baseSpeed: 19, maxSpeed: 32, timeToMaxSpeed: 175,
+    obstacleFactor: 0.68, laneChangeChance: 0.45, birdStart: 167, birdGap: 90, stormStart: 11,
+    fatalTallCloud: false, summary: '每行障碍较少 · 撞云扣半血'
+  },
+  normal: {
+    key: 'normal', name: '标准', tag: '均衡航程',
+    severity: 0.54, itemFactor: 1.04,
+    baseSpeed: 22, maxSpeed: 39, timeToMaxSpeed: 170,
+    obstacleFactor: 0.9, laneChangeChance: 0.51, birdStart: 145, birdGap: 83, stormStart: 9,
+    fatalTallCloud: false, summary: '连续障碍 · 撞云扣半血'
+  },
+  hard: {
+    key: 'hard', name: '困难', tag: '高速飞行',
+    severity: 0.97, itemFactor: 0.73,
+    baseSpeed: 26, maxSpeed: 51, timeToMaxSpeed: 165,
+    obstacleFactor: 1.28, laneChangeChance: 0.63, birdStart: 118, birdGap: 70, stormStart: 6,
+    fatalTallCloud: true, summary: '更快升速 · 频繁变道 · 撞上高云会坠机'
+  },
+  expert: {
+    key: 'expert', name: '极限', tag: '高压航线',
+    severity: 1.28, itemFactor: 0.56,
+    baseSpeed: 29, maxSpeed: 61, timeToMaxSpeed: 160,
+    obstacleFactor: 1.57, laneChangeChance: 0.74, birdStart: 96, birdGap: 58, stormStart: 4,
+    fatalTallCloud: true, summary: '最高航速 · 密集障碍与雷雨 · 补给稀少'
+  }
+});
+const DEFAULT_DIFFICULTY = 'normal';
+const STATE = Object.freeze({
+  READY: 'ready',
+  TAKEOFF: 'takeoff',
+  PLAYING: 'playing',
+  PAUSED: 'paused',
+  CRASHING: 'crashing',
+  OVER: 'over'
+});
+return { LANE_COUNT, LANE_WIDTH, TRACK_HALF, LANE_CENTERS, CAM_DIST, PITCH, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE, RENDER_Z, VIEW_AHEAD, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, LEVEL_SECONDS, LEVEL_COUNT, RECOVERY_TIME, INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, ROTOR_START_TIME, TAKEOFF_TIME, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, DIFFICULTIES, DEFAULT_DIFFICULTY, STATE };
+})();
+
 modules["math.js"] = (() => {
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1117,6 +1193,91 @@ const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
 const easeInCubic = t => t * t * t;
 const easeInOutCubic = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 return { TAU, clamp, lerp, damp, rand, pick, easeOutCubic, easeInCubic, easeInOutCubic };
+})();
+
+modules["television.js"] = (() => {
+const { LANE_CENTERS, LANE_WIDTH } = modules["config.js"];
+const { clamp, lerp } = modules["math.js"];
+
+function televisionTap(boss) {
+  if (boss?.phase !== 'tvStun' || boss.age >= boss.duration) return false;
+  if (++boss.tvTaps < boss.tvRequired) return true;
+  boss.tvEscapes++;
+  boss.tvCleared = true;
+  boss.age = boss.duration;
+  return true;
+}
+
+function startTelevision(boss, phase) {
+  boss.tvVolley = 0;
+  boss.tvSpawns = 0;
+  phase(boss, 'tvGears', 4.85);
+  return 'tvGearCue';
+}
+
+function advanceTelevision(boss, dt, player, previousX, speed, phase, finish) {
+  const priorY = boss.tvPreviousY ?? player.y ?? 0;
+  boss.tvPreviousY = player.y ?? 0;
+  let event = null;
+  const stunned = boss.phase === 'tvStun';
+  boss.tvPartTimer -= dt;
+  while (boss.tvPartTimer <= 0) {
+    boss.tvPartTimer += 1.17;
+    boss.tvParts.push({ lane: Math.floor(boss.random() * 5), z: 33, seed: boss.random() });
+  }
+  for (const part of boss.tvParts) {
+    const before = part.z;
+    part.z -= speed * dt * (stunned ? 0.44 : 1);
+    if (before > 0 && part.z <= 0 && Math.abs(player.x - LANE_CENTERS[part.lane]) < 1.05) {
+      part.collected = true;
+      boss.parts++;
+      event = 'tvPart';
+    }
+  }
+  boss.tvParts = boss.tvParts.filter(part => !part.collected && part.z > -4);
+  for (const gear of boss.tvGears) {
+    const { z } = gear;
+    gear.z -= gear.speed * dt;
+    if (z > 0 && gear.z <= 0) {
+      const t = z / (z - gear.z);
+      if (Math.abs(lerp(previousX, player.x, t) - LANE_CENTERS[gear.lane]) < LANE_WIDTH * 0.43 &&
+          lerp(priorY, player.y ?? 0, t) < 1.25) event = 'gearCollision';
+    }
+  }
+  boss.tvGears = boss.tvGears.filter(gear => gear.z > -6);
+
+  if (boss.phase === 'tvGears') {
+    const cadence = 0.78 - (boss.maxHp - boss.hp) * 0.07;
+    if (boss.tvSpawns < 5 && boss.age >= 0.45 + boss.tvSpawns * cadence) {
+      const lane = Math.floor(boss.random() * 5);
+      boss.tvGears.push({ lane, z: boss.z - 2, speed: speed * 1.46, seed: boss.random(), thrownAt: boss.time });
+      boss.tvSpawns++;
+      if (!event) event = 'tvThrow';
+    }
+    if (boss.age >= boss.duration && !boss.tvGears.length) {
+      phase(boss, 'tvSignal', 0.95);
+      return event ?? 'tvSignal';
+    }
+  } else if (boss.phase === 'tvSignal' && boss.age >= boss.duration) {
+    boss.tvTaps = 0;
+    boss.tvCleared = false;
+    boss.tvRequired = 8 + (boss.maxHp - boss.hp);
+    phase(boss, 'tvStun', 2.7);
+    return event ?? 'tvStun';
+  } else if (stunned && boss.age >= boss.duration) {
+    if (boss.tvEscapes >= 2) {
+      boss.tvEscapes = 0;
+      phase(boss, 'tvStatic', 0.85);
+      return 'tvStatic';
+    }
+    startTelevision(boss, phase);
+    return boss.tvCleared ? 'tvEscape' : 'tvStunCollision';
+  } else if (boss.phase === 'tvStatic' && boss.age >= boss.duration) {
+    return finish(boss);
+  }
+  return event;
+}
+return { televisionTap, startTelevision, advanceTelevision };
 })();
 
 modules["crash-plume.js"] = (() => {
@@ -1265,82 +1426,6 @@ function drawCrashPlume(ctx, plume, x, y) {
   ctx.restore();
 }
 return { makeCrashPlume, advanceCrashPlume, drawCrashPlume };
-})();
-
-modules["config.js"] = (() => {
-const LANE_COUNT = 5;
-const LANE_WIDTH = 2.5;
-const TRACK_HALF = LANE_COUNT * LANE_WIDTH / 2;
-const LANE_CENTERS = Array.from({ length: LANE_COUNT }, (_, i) => -TRACK_HALF + LANE_WIDTH * (i + 0.5));
-const CAM_DIST = 9.4;
-const PITCH = 0.46;
-const ROW_GAP = 5.6;
-const BIRD_ENTRY_DISTANCE = ROW_GAP * 9;
-const BIRD_ATTACK_DISTANCE = ROW_GAP * 2;
-const RENDER_Z = 128;
-const VIEW_AHEAD = 150;
-const JUMP_VELOCITY = 9.9;
-const GRAVITY = 23.5;
-const LOW_CLEAR_HEIGHT = 0.82;
-const HIGH_CLEAR_HEIGHT = 1.42;
-const LEVEL_SECONDS = 60;
-const LEVEL_COUNT = 20;
-const RECOVERY_TIME = 4.2;
-const INVULN_TIME = 1.05;
-const MAX_HP = 2;
-const MAGNET_TIME = 30;
-const SHIELD_TIME = 30;
-const BOOST_TIME = 5;
-const ROTOR_START_TIME = 0.45;
-const TAKEOFF_TIME = 2.85;
-const TAKEOFF_HEIGHT = 20;
-const CRASH_DIVE_TIME = 2.0;
-const DIFFICULTIES = Object.freeze({
-  starter: {
-    key: 'starter', name: '新手', tag: '入门练习', severity: 0,
-    itemFactor: 1.38, baseSpeed: 16, maxSpeed: 25, timeToMaxSpeed: 180,
-    obstacleFactor: 0.48, laneChangeChance: 0.4, birdStart: 200, birdGap: 94, stormStart: 13,
-    fatalTallCloud: false, summary: '低速起飞，沿途有连续障碍'
-  },
-  easy: {
-    key: 'easy', name: '悠闲', tag: '轻松巡航',
-    severity: 0.24, itemFactor: 1.26,
-    baseSpeed: 19, maxSpeed: 32, timeToMaxSpeed: 175,
-    obstacleFactor: 0.68, laneChangeChance: 0.45, birdStart: 167, birdGap: 90, stormStart: 11,
-    fatalTallCloud: false, summary: '每行障碍较少 · 撞云扣半血'
-  },
-  normal: {
-    key: 'normal', name: '标准', tag: '均衡航程',
-    severity: 0.54, itemFactor: 1.04,
-    baseSpeed: 22, maxSpeed: 39, timeToMaxSpeed: 170,
-    obstacleFactor: 0.9, laneChangeChance: 0.51, birdStart: 145, birdGap: 83, stormStart: 9,
-    fatalTallCloud: false, summary: '连续障碍 · 撞云扣半血'
-  },
-  hard: {
-    key: 'hard', name: '困难', tag: '高速飞行',
-    severity: 0.97, itemFactor: 0.73,
-    baseSpeed: 26, maxSpeed: 51, timeToMaxSpeed: 165,
-    obstacleFactor: 1.28, laneChangeChance: 0.63, birdStart: 118, birdGap: 70, stormStart: 6,
-    fatalTallCloud: true, summary: '更快升速 · 频繁变道 · 撞上高云会坠机'
-  },
-  expert: {
-    key: 'expert', name: '极限', tag: '高压航线',
-    severity: 1.28, itemFactor: 0.56,
-    baseSpeed: 29, maxSpeed: 61, timeToMaxSpeed: 160,
-    obstacleFactor: 1.57, laneChangeChance: 0.74, birdStart: 96, birdGap: 58, stormStart: 4,
-    fatalTallCloud: true, summary: '最高航速 · 密集障碍与雷雨 · 补给稀少'
-  }
-});
-const DEFAULT_DIFFICULTY = 'normal';
-const STATE = Object.freeze({
-  READY: 'ready',
-  TAKEOFF: 'takeoff',
-  PLAYING: 'playing',
-  PAUSED: 'paused',
-  CRASHING: 'crashing',
-  OVER: 'over'
-});
-return { LANE_COUNT, LANE_WIDTH, TRACK_HALF, LANE_CENTERS, CAM_DIST, PITCH, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE, RENDER_Z, VIEW_AHEAD, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, LEVEL_SECONDS, LEVEL_COUNT, RECOVERY_TIME, INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, ROTOR_START_TIME, TAKEOFF_TIME, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, DIFFICULTIES, DEFAULT_DIFFICULTY, STATE };
 })();
 
 modules["levels.js"] = (() => {
@@ -2144,6 +2229,7 @@ return { SPECIALS, makeSpecial, setSpecialBeat, LOW_SPECIAL_CLEARANCE, HIGH_SPEC
 })();
 
 modules["bosses.js"] = (() => {
+const { advanceTelevision, startTelevision } = modules["television.js"];
 const { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } = modules["config.js"];
 const { clamp, damp, easeInOutCubic, lerp } = modules["math.js"];
 const { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, releaseKingCloudPatch, kingAttackDuration, advanceKingAttack } = modules["bird-king.js"];
@@ -2152,8 +2238,8 @@ const { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } = modules["boss
 const BOSSES = Object.freeze({
   5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d',
     guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
-  10: { kind: 'missile', name: '琥珀武装机', hp: 4, color: '#ffbb57',
-    guide: '第一发变蓝时按 S 弹反。避开后续攻势，待武装机降温时结算回击。' },
+  10: { kind: 'television', name: '狂频电视机', hp: 4, color: '#e7a95d',
+    guide: '避开齿轮。眩晕时快速连按任意键，两次挣脱后从侧面追近按 F。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
     guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
   20: { kind: 'carrier', name: '云鲸运输机', hp: 5, color: '#87f4e1',
@@ -2184,7 +2270,7 @@ function laserCadence(fired) {
   return lerp(2, 0.5, clamp(fired / LASER_FULL_SPEED_SHOT, 0, 1));
 }
 
-function chooseLaserLanes(previous, fired, random) {
+function chooseLaserLanes(previous, fired, random, target) {
   const regular = LASER_LANES[fired % LASER_LANES.length];
   const reachable = mask => LANE_CENTERS.every((_, lane) => previous.includes(lane) ||
     [lane - 1, lane, lane + 1].some(next => next >= 0 && next < LANE_COUNT && !mask.includes(next)));
@@ -2194,7 +2280,9 @@ function chooseLaserLanes(previous, fired, random) {
     // A player in any previous gap can reach a new gap with at most one lane change.
     return reachable(mask);
   });
-  return eligible[Math.floor(random() * eligible.length)];
+  const aimed = target === undefined ? [] : eligible.filter(mask => mask.includes(target));
+  const options = aimed.length && random() < 0.78 ? aimed : eligible;
+  return options[Math.floor(random() * options.length)];
 }
 const SCOUT_SPEED = 27;
 const SCOUT_REACH = ROW_GAP / 2;
@@ -2223,7 +2311,7 @@ function createBoss(number, random = Math.random) {
   return {
     ...spec, maxHp: spec.hp, random, time: 0, phase: 'arrival', age: 0, duration: 2.65,
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
-    salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
+    salvo: 0, tvGears: [], tvParts: [], tvPartTimer: 0.8, tvEscapes: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
     kingAttack: null, kingCursor: 0, kingPatterns: [], kingLastCloudWidth: 0, kingRecentBirdLanes: [], kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
@@ -2249,9 +2337,9 @@ function contiguousLanes(lane, width, random) {
   return Array.from({ length: width }, (_, i) => start + i);
 }
 
-function warnLaser(boss) {
+function warnLaser(boss, player) {
   boss.hitPlayer = false;
-  boss.lanes = chooseLaserLanes(boss.salvo > 0 ? boss.lanes : [], boss.laserShots, boss.random);
+  boss.lanes = chooseLaserLanes(boss.salvo > 0 ? boss.lanes : [], boss.laserShots, boss.random, laneAt(player.x));
   const positions = LASER_BODY_LANES.filter(lane => lane !== boss.weakLane);
   boss.weakLane = positions[Math.floor(boss.random() * positions.length)];
   phase(boss, 'warning', laserCadence(boss.laserShots) - LASER_FLASH_TIME);
@@ -2263,6 +2351,7 @@ function startRound(boss, player) {
   boss.salvo = 0;
   boss.missedDodge = false;
   boss.perfectParry = false;
+  if (boss.kind === 'television') return startTelevision(boss, phase);
   if (boss.kind === 'carrier') {
     boss.wavesThisRound = 0;
     boss.nextScoutAt = boss.time + 0.15;
@@ -2300,7 +2389,7 @@ function nextSpecialBeat(boss, player) {
 }
 
 function startSalvo(boss, player) {
-  if (boss.kind === 'laser') return warnLaser(boss);
+  if (boss.kind === 'laser') return warnLaser(boss, player);
   boss.lanes = [laneAt(player.x)];
   boss.reflectedHit = false;
   phase(boss, 'warning', 0.76);
@@ -2320,7 +2409,7 @@ function hitBoss(boss) {
   boss.hitAt = boss.time;
   boss.hitPosition = { x: boss.x, z: boss.z, side: boss.phase === 'vulnerable' ? boss.elbow.direction : 0 };
   if (boss.hp === 0) phase(boss, 'victory', 1.25);
-  else if (boss.kind === 'laser' || boss.kind === 'birdKing') phase(boss, 'breakaway', 0.46);
+  else if (boss.kind === 'laser' || boss.kind === 'birdKing' || boss.kind === 'television') phase(boss, 'breakaway', 0.46);
   else if (boss.kind === 'missile') phase(boss, 'retreat', 0.49);
   else phase(boss, 'carrierRecovery', 0.52);
   return 'bossHit';
@@ -2553,10 +2642,10 @@ function fireLaser(boss, player) {
   return boss.hitPlayer ? 'laserCollision' : 'fire';
 }
 
-function finishLaser(boss) {
+function finishLaser(boss, player) {
   if (++boss.salvo >= LASER_PULSES) return finishAssault(boss);
   const overflow = boss.age - boss.duration;
-  const event = warnLaser(boss);
+  const event = warnLaser(boss, player);
   boss.age = overflow;
   return event;
 }
@@ -2575,6 +2664,10 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
     if (elapsed) boss.x = LANE_CENTERS[boss.weakLane];
   } else if (boss.kind === 'missile' && boss.phase === 'warning') {
     boss.x = damp(boss.x, LANE_CENTERS[boss.lanes[0]] * 0.55, 6, dt);
+  }
+
+  if (boss.phase.startsWith('tv')) {
+    return advanceTelevision(boss, dt, player, previousX, forwardSpeed ?? 30, phase, finishAssault);
   }
 
   switch (boss.phase) {
@@ -2623,7 +2716,7 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
       boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
       phase(boss, 'inbound', 1.40);
       return 'fire';
-    case 'attack': return elapsed ? finishLaser(boss) : null;
+    case 'attack': return elapsed ? finishLaser(boss, player) : null;
     case 'inbound':
       boss.missile.x = damp(boss.missile.x, player.x, 6.5, dt);
       boss.missile.z = boss.z * Math.max(0, 1 - boss.age / boss.duration);
@@ -2665,6 +2758,8 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
 function bossPrompt(boss, player) {
   const { kind, phase: state } = boss;
   if (state === 'arrival') return { text: boss.guide };
+  if (state.startsWith('tv')) return { text: state === 'tvStun'
+    ? '连按任意键挣脱，进度 ' + boss.tvTaps + ' / ' + boss.tvRequired : '注意电视机的攻击动作' };
   if (state === 'victory') return { text: '目标击败' };
   if (boss.kingAttack) {
     const text = { flock: '鸟群来袭', clouds: '交替高云', tornado: '蛇形龙卷风' }[boss.kingAttack.kind];
@@ -3492,6 +3587,8 @@ return { createAudio };
 modules["battle-sound.js"] = (() => {
 // Pitch sweep, noise colour and tail define each impact. All voices use the effects bus.
 const hits = {
+  gearCollision: ['被飞旋齿轮击中','triangle',195,-125,0.24,'bandpass',830],
+  tvStunCollision: ['未能挣脱电视电波','square',330,-225,0.32,'highpass',1790],
   laserCollision: ['激光灼伤','sawtooth',1240,-1040,0.27,'highpass',3200],
   missileCollision: ['追踪弹爆炸','triangle',146,-108,0.51,'lowpass',940],
   dodgeCollision: ['穿甲飞弹命中','square',520,-380,0.18,'bandpass',1730],
@@ -5336,6 +5433,170 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
 return { drawHelicopter };
 })();
 
+modules["television-art.js"] = (() => {
+const { LANE_CENTERS } = modules["config.js"];
+const { TAU, clamp } = modules["math.js"];
+
+const ink = '#252035';
+const metal = '#93949b';
+const highlight = '#e5d0ab';
+const dark = '#453949';
+
+function rect(ctx, x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+}
+
+function pixels(ctx, rows, x, y, color, size = 1) {
+  for (let row = 0; row < rows.length; row++) {
+    for (let column = 0; column < rows[row].length; column++) {
+      if (rows[row][column] === '#') rect(ctx, x + column * size, y + row * size, size, size, color);
+    }
+  }
+}
+
+const grin = ['##          ##',' ####    #### ','   ###  ###   ','              ',
+  '###        ###',' ############ ','  ##########  ','   ## ## ##   '];
+
+function arm(ctx, side, flex, swing) {
+  ctx.save();
+  ctx.scale(side, 1);
+  ctx.translate(12, -2);
+  ctx.rotate(swing);
+  rect(ctx, 0, -4, 12, 12, ink);
+  rect(ctx, 1, -3, 11, 10, dark);
+  rect(ctx, 2, -3, 9, 7, metal);
+  rect(ctx, 3, -3, 7, 3, highlight);
+  rect(ctx, 5, 4, 6, 2, '#7a6b67');
+  ctx.translate(10, 4);
+  ctx.rotate(-flex);
+  rect(ctx, -2, -2, 15, 8, ink);
+  rect(ctx, -1, -1, 12, 6, dark);
+  rect(ctx, 1, -1, 10, 4, highlight);
+  rect(ctx, 9, -2, 7, 7, ink);
+  rect(ctx, 10, -1, 5, 5, '#a67a62');
+  rect(ctx, 13, -1, 2, 3, '#edbd96');
+  ctx.restore();
+}
+
+function drawTelevision(ctx, boss, point, yaw = 0) {
+  const scale = point.s * 0.19;
+  const signal = boss.phase === 'tvSignal' || boss.phase === 'tvStun';
+  const snow = boss.phase === 'tvStatic' || boss.phase === 'vulnerable';
+  const flex = boss.phase === 'arrival' ? 1.54 : 1.1;
+  const move = Math.sin(boss.time * 4.5);
+  const last = boss.tvGears.at(-1);
+  const throwTime = last ? clamp((boss.time - last.thrownAt) / 0.36, 0, 1) : 1;
+  ctx.save();
+  ctx.translate(point.x, point.y);
+  ctx.rotate(Math.sin(boss.time * 2.6) * 0.07 + Math.sin(yaw) * 0.12);
+  ctx.scale(scale, scale);
+  for (const side of [-1, 1]) {
+    const throwing = last && (last.lane < 2 ? -1 : 1) === side ? Math.sin(Math.PI * throwTime) : 0;
+    arm(ctx, side, flex - throwing * 1.3, move * 0.12 - throwing * 0.88);
+  }
+  rect(ctx, -13, -13, 26, 27, ink);
+  rect(ctx, -12, -12, 24, 25, '#7f6257');
+  rect(ctx, -11, -11, 22, 22, '#b38869');
+  rect(ctx, -11, -11, 22, 2, '#eccca5');
+  rect(ctx, 10, -10, 2, 22, '#694b4e');
+  rect(ctx, -10, 12, 21, 1, '#503747');
+  rect(ctx, -9, -9, 18, 17, '#27283b');
+  rect(ctx, -8, -8, 16, 15, signal ? '#33234c' : '#192d37');
+  const frame = Math.floor(boss.time * 13);
+  if (snow) {
+    for (let y = -7; y < 7; y++) for (let x = -7; x < 8; x++) {
+      if ((x * 53 ^ y * 39 ^ frame * 21) % 7 > 1) rect(ctx, x, y, 1, 1, frame % 2 ? '#f3efcf' : '#a4b7b5');
+    }
+  } else if (signal) {
+    for (let y = -7; y < 7; y++) {
+      const x = Math.floor(4 * Math.sin(y * 0.81 + boss.time * 16));
+      rect(ctx, -5 + x, y, 9, 1, y % 2 ? '#74d5eb' : '#f1a5c0');
+    }
+  } else {
+    pixels(ctx, grin, -7, -5, '#e8ec83');
+  }
+  rect(ctx, -9, 10, 7, 1, '#674b4a');
+  rect(ctx, 7, 9, 2, 2, signal ? '#fa9b8f' : '#f7cf72');
+  rect(ctx, -3, -16, 6, 4, ink);
+  rect(ctx, -1, -18, 2, 3, metal);
+  const blade = Math.cos(boss.time * 30) * 18;
+  rect(ctx, -19, -20, 38, 3, '#e2e3ed59');
+  rect(ctx, -16, -19, 32, 1, '#eee7d4ba');
+  rect(ctx, Math.min(0, blade), -19, Math.max(2, Math.abs(blade)), 2, '#d4c2a3');
+  rect(ctx, Math.min(0, -blade), -17, Math.max(2, Math.abs(blade)), 1, '#63576a');
+  rect(ctx, -2, -19, 4, 2, ink);
+  ctx.restore();
+}
+
+function drawTelevisionObjects(ctx, boss, project) {
+  for (const part of boss.tvParts) {
+    const p = project(LANE_CENTERS[part.lane], 0.73, part.z);
+    const r = p.s * 0.16;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(boss.time * 3 + part.seed);
+    rect(ctx, -r, -r, r * 2, r * 2, '#f8cf79');
+    rect(ctx, -r * 0.42, -r * 0.42, r * 0.84, r * 0.84, '#9d674e');
+    ctx.restore();
+  }
+  for (const gear of boss.tvGears) {
+    const launch = Math.max(0, 1 - (boss.time - gear.thrownAt) / 0.2);
+    if (launch > 0) {
+      const source = project(boss.x + (gear.lane < 2 ? -2.5 : 2.5), 1.16, boss.z);
+      const end = project(LANE_CENTERS[gear.lane], 0.62, gear.z);
+      ctx.strokeStyle = 'rgba(255,217,152,' + launch * 0.62 + ')';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(source.x, source.y);
+      ctx.quadraticCurveTo((source.x + end.x) / 2, Math.min(source.y, end.y) - 13, end.x, end.y);
+      ctx.stroke();
+    }
+    const p = project(LANE_CENTERS[gear.lane], 0.62, gear.z), r = Math.max(3, p.s * 0.99);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(boss.time * 9 + gear.seed * TAU);
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(TAU / 8);
+      rect(ctx, r * 0.56, -r * 0.24, r * 0.54, r * 0.48, ink);
+      rect(ctx, r * 0.61, -r * 0.17, r * 0.43, r * 0.32, metal);
+    }
+    for (const [radius, tint] of [[r * 0.83, ink], [r * 0.74, '#cfb498'], [r * 0.48, '#806171'], [r * 0.24, ink]]) {
+      ctx.beginPath(); ctx.arc(0, 0, radius, 0, TAU); ctx.fillStyle = tint; ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawTelevisionStun(ctx, boss, player, W) {
+  if (boss.phase !== 'tvStun') return;
+  const x = clamp(player.x, 81, W - 81);
+  const y = player.y - clamp(player.s * 1.28, 54, 78);
+  ctx.save();
+  ctx.strokeStyle = '#ffd78c';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(player.x, player.y - 12, 31, 23, 0, 0, TAU);
+  ctx.stroke();
+  for (let i = 0; i < 3; i++) {
+    const a = boss.time * 7 + i * TAU / 3;
+    rect(ctx, player.x + Math.cos(a) * 36 - 3, player.y - 12 + Math.sin(a) * 26 - 3, 6, 6, '#fff0a3');
+  }
+  rect(ctx, x - 78, y - 22, 156, 44, '#262139');
+  ctx.fillStyle = '#fff3de';
+  ctx.font = 'bold 13px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('连按任意键 / 点击', x, y - 5);
+  for (let i = 0; i < boss.tvRequired; i++) {
+    const width = 131 / boss.tvRequired;
+    rect(ctx, x - 65 + i * width, y + 1, width - 2, 7, i < boss.tvTaps ? '#f4c978' : '#5f526e');
+  }
+  rect(ctx, x - 65, y + 13, 130 * clamp(1 - boss.age / boss.duration, 0, 1), 3, '#e9979f');
+  ctx.restore();
+}
+return { drawTelevision, drawTelevisionObjects, drawTelevisionStun };
+})();
+
 modules["bird-king-art.js"] = (() => {
 const { KING_CLOUD_FORM_TIME, kingCloudWingbeat, tornadoAt } = modules["bird-king.js"];
 const { TAU, clamp, lerp } = modules["math.js"];
@@ -6177,6 +6438,7 @@ return { createShowcaseRenderer };
 })();
 
 modules["boss-scene.js"] = (() => {
+const { drawTelevision, drawTelevisionObjects, drawTelevisionStun } = modules["television-art.js"];
 const { drawBirdKing, drawKingWind } = modules["bird-king-art.js"];
 const { createBossCues } = modules["boss-cues.js"];
 const { bossTelegraph, cueProgress } = modules["boss-telegraph.js"];
@@ -6741,7 +7003,8 @@ function createBossScene(game, ctx, camera) {
     drawHazard(boss, pose);
     if (escaping) drawBreakaway(boss, y);
     ctx.globalAlpha = won ? clamp(1 - boss.age * 1.1, 0, 1) : 1;
-    if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
+    if (boss.kind === 'television') drawTelevision(ctx, boss, point, yaw);
+    else if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
     else drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
     if (weak) {
       const charge = boss.age / boss.duration;
@@ -6781,6 +7044,7 @@ function createBossScene(game, ctx, camera) {
     }
     ctx.globalAlpha = 1;
     if (!won) for (const scout of boss.scouts.slice().reverse()) drawScout(scout, boss.time);
+    if (boss.kind === 'television') drawTelevisionObjects(ctx, boss, project);
     drawMissile(boss);
     drawSalvage(boss);
     const parryAge = (boss.time - boss.parryAt) / 0.46;
@@ -6854,7 +7118,10 @@ function createBossScene(game, ctx, camera) {
     }
   }
 
-  return { draw, drawCueOverlay: () => cues.screen(game.boss) };
+  return { draw, drawCueOverlay() {
+    if (game.boss.kind === 'television') drawTelevisionStun(ctx, game.boss, getPlayerScreen(), game.W);
+    cues.screen(game.boss);
+  } };
 }
 return { meleeWingPoint, createBossScene };
 })();
@@ -9476,8 +9743,13 @@ const { STATE } = modules["config.js"];
 
 function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
+  const { beginRun, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   window.addEventListener('keydown', (e) => {
+    if (game.state === STATE.PLAYING && game.boss?.phase === 'tvStun') {
+      e.preventDefault();
+      if (!e.repeat) consumeStunInput();
+      return;
+    }
     const code = e.code;
     const key = e.key.toLowerCase();
     const nativeButton = e.target instanceof HTMLButtonElement &&
@@ -9541,6 +9813,7 @@ function bindInput(game, canvas, dom, audio, controls) {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       sound.init();
+      if (consumeStunInput()) return;
       const action = btn.dataset.action;
       if (action === 'left') changeLane(-1);
       else if (action === 'right') changeLane(1);
@@ -9551,6 +9824,7 @@ function bindInput(game, canvas, dom, audio, controls) {
   const swipe = { active: false, x: 0, y: 0, id: null, t: 0 };
   canvas.addEventListener('pointerdown', (e) => {
     if (game.state !== STATE.PLAYING) return;
+    if (consumeStunInput()) return;
     swipe.active = true;
     swipe.x = e.clientX;
     swipe.y = e.clientY;
@@ -9605,8 +9879,9 @@ function bindInput(game, canvas, dom, audio, controls) {
     if (button && !button.disabled) selectLevel(Number(button.dataset.level));
   });
   dom.muteBtn.addEventListener('click', toggleMute);
-  dom.defenseBtn.addEventListener('click', tryDefense);
+  dom.defenseBtn.addEventListener('click', () => { if (!consumeStunInput()) tryDefense(); });
   dom.bossAction.addEventListener('click', () => {
+    if (consumeStunInput()) return;
     if (game.boss?.kind === 'missile') tryDefense();
     else tryBossAction();
   });
@@ -9619,8 +9894,9 @@ return { bindInput };
 })();
 
 modules["game.js"] = (() => {
+const { televisionTap } = modules["television.js"];
 const { makeCrashPlume, advanceCrashPlume } = modules["crash-plume.js"];
-const { LANE_COUNT, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
+const { LANE_COUNT, LANE_WIDTH, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
   INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
   ROTOR_START_TIME, TAKEOFF_TIME, CRASH_DIVE_TIME, DIFFICULTIES, STATE } = modules["config.js"];
 const { clamp, lerp, damp, rand, easeInOutCubic, TAU } = modules["math.js"];
@@ -9742,6 +10018,12 @@ function resetWorld(skipCourse = false) {
   dom.vignette.classList.remove('danger', 'heal');
   updateHud();
   updateLightningHud();
+}
+
+function consumeStunInput() {
+  if (game.state !== STATE.PLAYING || game.boss?.phase !== 'tvStun') return false;
+  if (televisionTap(game.boss)) sound.tone(425 + game.boss.tvTaps * 32, 0.055, 'square', 0.035, 135);
+  return true;
 }
 
 function changeLane(dir) {
@@ -9923,7 +10205,7 @@ function beginRun(replayRoute = false) {
 
 function enterBoss() {
   game.boss = createBoss(game.level.number);
-  sound.playBossMusic(game.boss.kind === 'birdKing' ? 'ram' : game.boss.kind);
+  sound.playBossMusic(game.boss.kind === 'birdKing' ? 'ram' : game.boss.kind === 'television' ? 'missile' : game.boss.kind);
   game.state = STATE.PLAYING;
   game.rows = [];
   game.track = null;
@@ -10446,6 +10728,17 @@ function updateBossFight(dt) {
     damageHalf(impactReason(event), null, event);
   }
   switch (event) {
+    case 'tvStun':
+      game.player.targetLane = Math.round(game.player.x / LANE_WIDTH) + 2;
+      sound.noise(0.36, 0.11, 2250, 'bandpass');
+      break;
+    case 'tvStatic':
+      sound.noise(0.37, 0.1, 2700, 'highpass');
+      break;
+    case 'tvThrow':
+      sound.tone(240, 0.19, 'triangle', 0.1, -108);
+      break;
+    case 'tvPart': sound.coin(); break;
     case 'kingCue':
       if (boss.kingAttack.kind === 'flock') {
         sound.tone(615, 0.66, 'triangle', 0.13, -390);
@@ -10694,7 +10987,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
+    beginRun, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;
   resetWorld();

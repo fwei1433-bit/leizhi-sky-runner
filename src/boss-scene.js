@@ -1,3 +1,4 @@
+import { drawTelevision, drawTelevisionObjects, drawTelevisionStun } from './television-art.js';
 import { drawBirdKing, drawKingWind } from './bird-king-art.js';
 import { createBossCues } from './boss-cues.js';
 import { bossTelegraph, cueProgress } from './boss-telegraph.js';
@@ -562,7 +563,8 @@ export function createBossScene(game, ctx, camera) {
     drawHazard(boss, pose);
     if (escaping) drawBreakaway(boss, y);
     ctx.globalAlpha = won ? clamp(1 - boss.age * 1.1, 0, 1) : 1;
-    if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
+    if (boss.kind === 'television') drawTelevision(ctx, boss, point, yaw);
+    else if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
     else drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
     if (weak) {
       const charge = boss.age / boss.duration;
@@ -602,6 +604,7 @@ export function createBossScene(game, ctx, camera) {
     }
     ctx.globalAlpha = 1;
     if (!won) for (const scout of boss.scouts.slice().reverse()) drawScout(scout, boss.time);
+    if (boss.kind === 'television') drawTelevisionObjects(ctx, boss, project);
     drawMissile(boss);
     drawSalvage(boss);
     const parryAge = (boss.time - boss.parryAt) / 0.46;
@@ -675,5 +678,8 @@ export function createBossScene(game, ctx, camera) {
     }
   }
 
-  return { draw, drawCueOverlay: () => cues.screen(game.boss) };
+  return { draw, drawCueOverlay() {
+    if (game.boss.kind === 'television') drawTelevisionStun(ctx, game.boss, getPlayerScreen(), game.W);
+    cues.screen(game.boss);
+  } };
 }

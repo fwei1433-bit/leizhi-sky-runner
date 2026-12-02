@@ -171,7 +171,7 @@ test('jumping or losing the side-by-side position before contact causes a whiff'
 });
 
 test('only the first missile can be parried, with low and single-lane followups', () => {
-  const boss = createBoss(10, () => 0.4);
+  const boss = Object.assign(createBoss(10, () => 0.4), { kind: 'missile' });
   const player = { x: 0 };
   advanceUntil(boss, player, () => boss.phase === 'inbound');
   assert.equal(bossParry(boss, player), 'early');
@@ -200,7 +200,7 @@ test('only the first missile can be parried, with low and single-lane followups'
 });
 
 test('late parry awards two points of damage only after both follow-up missiles miss', () => {
-  const boss=createBoss(10, () => 0.46);
+  const boss=Object.assign(createBoss(10, () => 0.46), { kind: 'missile' });
   const player={x:0,y:0};
   advanceUntil(boss,player,()=>bossCanParry(boss) && boss.duration-boss.age < 0.15);
   assert.equal(bossParry(boss,player),'parry');
@@ -215,7 +215,7 @@ test('late parry awards two points of damage only after both follow-up missiles 
 });
 
 test('a red missile hit costs the perfect bonus and the salvo still ends', () => {
-  const boss = createBoss(10, () => 0.9);
+  const boss = Object.assign(createBoss(10, () => 0.9), { kind: 'missile' });
   boss.hp = 2;
   const player = { x: 0, y: 0 };
   advanceUntil(boss, player, () => bossCanParry(boss) && boss.duration - boss.age < 0.15);

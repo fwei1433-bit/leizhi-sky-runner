@@ -1,6 +1,7 @@
+import { televisionTap } from './television.js';
 import { makeCrashPlume, advanceCrashPlume } from './crash-plume.js';
 import {
-  LANE_COUNT, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
+  LANE_COUNT, LANE_WIDTH, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
   INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
   ROTOR_START_TIME, TAKEOFF_TIME, CRASH_DIVE_TIME, DIFFICULTIES, STATE
 } from './config.js';
@@ -125,6 +126,12 @@ function resetWorld(skipCourse = false) {
   dom.vignette.classList.remove('danger', 'heal');
   updateHud();
   updateLightningHud();
+}
+
+function consumeStunInput() {
+  if (game.state !== STATE.PLAYING || game.boss?.phase !== 'tvStun') return false;
+  if (televisionTap(game.boss)) sound.tone(425 + game.boss.tvTaps * 32, 0.055, 'square', 0.035, 135);
+  return true;
 }
 
 function changeLane(dir) {
@@ -306,7 +313,7 @@ function beginRun(replayRoute = false) {
 
 function enterBoss() {
   game.boss = createBoss(game.level.number);
-  sound.playBossMusic(game.boss.kind === 'birdKing' ? 'ram' : game.boss.kind);
+  sound.playBossMusic(game.boss.kind === 'birdKing' ? 'ram' : game.boss.kind === 'television' ? 'missile' : game.boss.kind);
   game.state = STATE.PLAYING;
   game.rows = [];
   game.track = null;
@@ -829,6 +836,17 @@ function updateBossFight(dt) {
     damageHalf(impactReason(event), null, event);
   }
   switch (event) {
+    case 'tvStun':
+      game.player.targetLane = Math.round(game.player.x / LANE_WIDTH) + 2;
+      sound.noise(0.36, 0.11, 2250, 'bandpass');
+      break;
+    case 'tvStatic':
+      sound.noise(0.37, 0.1, 2700, 'highpass');
+      break;
+    case 'tvThrow':
+      sound.tone(240, 0.19, 'triangle', 0.1, -108);
+      break;
+    case 'tvPart': sound.coin(); break;
     case 'kingCue':
       if (boss.kingAttack.kind === 'flock') {
         sound.tone(615, 0.66, 'triangle', 0.13, -390);
@@ -1077,7 +1095,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
+    beginRun, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;
   resetWorld();

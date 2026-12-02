@@ -2,8 +2,13 @@ import { STATE } from './config.js';
 
 export function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
+  const { beginRun, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   window.addEventListener('keydown', (e) => {
+    if (game.state === STATE.PLAYING && game.boss?.phase === 'tvStun') {
+      e.preventDefault();
+      if (!e.repeat) consumeStunInput();
+      return;
+    }
     const code = e.code;
     const key = e.key.toLowerCase();
     const nativeButton = e.target instanceof HTMLButtonElement &&
@@ -67,6 +72,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       sound.init();
+      if (consumeStunInput()) return;
       const action = btn.dataset.action;
       if (action === 'left') changeLane(-1);
       else if (action === 'right') changeLane(1);
@@ -77,6 +83,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
   const swipe = { active: false, x: 0, y: 0, id: null, t: 0 };
   canvas.addEventListener('pointerdown', (e) => {
     if (game.state !== STATE.PLAYING) return;
+    if (consumeStunInput()) return;
     swipe.active = true;
     swipe.x = e.clientX;
     swipe.y = e.clientY;
@@ -131,8 +138,9 @@ export function bindInput(game, canvas, dom, audio, controls) {
     if (button && !button.disabled) selectLevel(Number(button.dataset.level));
   });
   dom.muteBtn.addEventListener('click', toggleMute);
-  dom.defenseBtn.addEventListener('click', tryDefense);
+  dom.defenseBtn.addEventListener('click', () => { if (!consumeStunInput()) tryDefense(); });
   dom.bossAction.addEventListener('click', () => {
+    if (consumeStunInput()) return;
     if (game.boss?.kind === 'missile') tryDefense();
     else tryBossAction();
   });

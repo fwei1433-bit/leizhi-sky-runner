@@ -1,3 +1,4 @@
+import { advanceTelevision, startTelevision } from './television.js';
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, damp, easeInOutCubic, lerp } from './math.js';
 import { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, releaseKingCloudPatch, kingAttackDuration, advanceKingAttack } from './bird-king.js';
@@ -6,8 +7,8 @@ import { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } from './boss-s
 export const BOSSES = Object.freeze({
   5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d',
     guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
-  10: { kind: 'missile', name: '琥珀武装机', hp: 4, color: '#ffbb57',
-    guide: '第一发变蓝时按 S 弹反。避开后续攻势，待武装机降温时结算回击。' },
+  10: { kind: 'television', name: '狂频电视机', hp: 4, color: '#e7a95d',
+    guide: '避开齿轮。眩晕时快速连按任意键，两次挣脱后从侧面追近按 F。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
     guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
   20: { kind: 'carrier', name: '云鲸运输机', hp: 5, color: '#87f4e1',
@@ -38,7 +39,7 @@ export function laserCadence(fired) {
   return lerp(2, 0.5, clamp(fired / LASER_FULL_SPEED_SHOT, 0, 1));
 }
 
-export function chooseLaserLanes(previous, fired, random) {
+export function chooseLaserLanes(previous, fired, random, target) {
   const regular = LASER_LANES[fired % LASER_LANES.length];
   const reachable = mask => LANE_CENTERS.every((_, lane) => previous.includes(lane) ||
     [lane - 1, lane, lane + 1].some(next => next >= 0 && next < LANE_COUNT && !mask.includes(next)));
@@ -48,7 +49,9 @@ export function chooseLaserLanes(previous, fired, random) {
     // A player in any previous gap can reach a new gap with at most one lane change.
     return reachable(mask);
   });
-  return eligible[Math.floor(random() * eligible.length)];
+  const aimed = target === undefined ? [] : eligible.filter(mask => mask.includes(target));
+  const options = aimed.length && random() < 0.78 ? aimed : eligible;
+  return options[Math.floor(random() * options.length)];
 }
 export const SCOUT_SPEED = 27;
 const SCOUT_REACH = ROW_GAP / 2;
@@ -77,7 +80,7 @@ export function createBoss(number, random = Math.random) {
   return {
     ...spec, maxHp: spec.hp, random, time: 0, phase: 'arrival', age: 0, duration: 2.65,
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
-    salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
+    salvo: 0, tvGears: [], tvParts: [], tvPartTimer: 0.8, tvEscapes: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
     kingAttack: null, kingCursor: 0, kingPatterns: [], kingLastCloudWidth: 0, kingRecentBirdLanes: [], kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
@@ -103,9 +106,9 @@ function contiguousLanes(lane, width, random) {
   return Array.from({ length: width }, (_, i) => start + i);
 }
 
-function warnLaser(boss) {
+function warnLaser(boss, player) {
   boss.hitPlayer = false;
-  boss.lanes = chooseLaserLanes(boss.salvo > 0 ? boss.lanes : [], boss.laserShots, boss.random);
+  boss.lanes = chooseLaserLanes(boss.salvo > 0 ? boss.lanes : [], boss.laserShots, boss.random, laneAt(player.x));
   const positions = LASER_BODY_LANES.filter(lane => lane !== boss.weakLane);
   boss.weakLane = positions[Math.floor(boss.random() * positions.length)];
   phase(boss, 'warning', laserCadence(boss.laserShots) - LASER_FLASH_TIME);
@@ -117,6 +120,7 @@ function startRound(boss, player) {
   boss.salvo = 0;
   boss.missedDodge = false;
   boss.perfectParry = false;
+  if (boss.kind === 'television') return startTelevision(boss, phase);
   if (boss.kind === 'carrier') {
     boss.wavesThisRound = 0;
     boss.nextScoutAt = boss.time + 0.15;
@@ -154,7 +158,7 @@ function nextSpecialBeat(boss, player) {
 }
 
 function startSalvo(boss, player) {
-  if (boss.kind === 'laser') return warnLaser(boss);
+  if (boss.kind === 'laser') return warnLaser(boss, player);
   boss.lanes = [laneAt(player.x)];
   boss.reflectedHit = false;
   phase(boss, 'warning', 0.76);
@@ -174,7 +178,7 @@ function hitBoss(boss) {
   boss.hitAt = boss.time;
   boss.hitPosition = { x: boss.x, z: boss.z, side: boss.phase === 'vulnerable' ? boss.elbow.direction : 0 };
   if (boss.hp === 0) phase(boss, 'victory', 1.25);
-  else if (boss.kind === 'laser' || boss.kind === 'birdKing') phase(boss, 'breakaway', 0.46);
+  else if (boss.kind === 'laser' || boss.kind === 'birdKing' || boss.kind === 'television') phase(boss, 'breakaway', 0.46);
   else if (boss.kind === 'missile') phase(boss, 'retreat', 0.49);
   else phase(boss, 'carrierRecovery', 0.52);
   return 'bossHit';
@@ -407,10 +411,10 @@ function fireLaser(boss, player) {
   return boss.hitPlayer ? 'laserCollision' : 'fire';
 }
 
-function finishLaser(boss) {
+function finishLaser(boss, player) {
   if (++boss.salvo >= LASER_PULSES) return finishAssault(boss);
   const overflow = boss.age - boss.duration;
-  const event = warnLaser(boss);
+  const event = warnLaser(boss, player);
   boss.age = overflow;
   return event;
 }
@@ -429,6 +433,10 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
     if (elapsed) boss.x = LANE_CENTERS[boss.weakLane];
   } else if (boss.kind === 'missile' && boss.phase === 'warning') {
     boss.x = damp(boss.x, LANE_CENTERS[boss.lanes[0]] * 0.55, 6, dt);
+  }
+
+  if (boss.phase.startsWith('tv')) {
+    return advanceTelevision(boss, dt, player, previousX, forwardSpeed ?? 30, phase, finishAssault);
   }
 
   switch (boss.phase) {
@@ -477,7 +485,7 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
       boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
       phase(boss, 'inbound', 1.40);
       return 'fire';
-    case 'attack': return elapsed ? finishLaser(boss) : null;
+    case 'attack': return elapsed ? finishLaser(boss, player) : null;
     case 'inbound':
       boss.missile.x = damp(boss.missile.x, player.x, 6.5, dt);
       boss.missile.z = boss.z * Math.max(0, 1 - boss.age / boss.duration);
@@ -519,6 +527,8 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
 export function bossPrompt(boss, player) {
   const { kind, phase: state } = boss;
   if (state === 'arrival') return { text: boss.guide };
+  if (state.startsWith('tv')) return { text: state === 'tvStun'
+    ? '连按任意键挣脱，进度 ' + boss.tvTaps + ' / ' + boss.tvRequired : '注意电视机的攻击动作' };
   if (state === 'victory') return { text: '目标击败' };
   if (boss.kingAttack) {
     const text = { flock: '鸟群来袭', clouds: '交替高云', tornado: '蛇形龙卷风' }[boss.kingAttack.kind];
