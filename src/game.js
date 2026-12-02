@@ -20,6 +20,7 @@ import { createEffects } from './effects.js';
 import { createHud } from './hud.js';
 import { createScene } from './scene.js';
 import { createHomeScene, getShowcaseLayout } from './home-scene.js';
+import { createWardrobe } from './wardrobe.js';
 import { bindShowcaseDrag, createShowcaseOrbit } from './showcase-orbit.js';
 import { bindInput } from './input.js';
 import {
@@ -45,6 +46,7 @@ const {
 const { updateBuffHud, updateHud, updateBossHud, showCoinGain, updateDifficultyUI, updateLightningHud } = createHud(game, dom);
 const { buildBackground, drawDecorativeCloud, render } = createScene(game, ctx, camera);
 const renderHome = createHomeScene(game, ctx, drawDecorativeCloud);
+const wardrobe = createWardrobe(game, dom, paintShowcase);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const showcaseOrbit = createShowcaseOrbit();
 const cancelShowcaseDrag = bindShowcaseDrag(dom.aircraftGrip, showcaseOrbit, () => !reducedMotion.matches);
@@ -61,13 +63,17 @@ function paintShowcase(now = performance.now()) {
 
 function resize() {
   camera.resize();
-  const { x, y, scale, compact } = getShowcaseLayout(game.W, game.H);
+  layoutShowcaseGrip();
+  if (game.state === STATE.READY) paintShowcase();
+}
+
+function layoutShowcaseGrip() {
+  const { x, y, scale, compact } = getShowcaseLayout(game.W, game.H, game.menuView === 'wardrobe');
   const left = Math.max(0, x - scale * 4.05);
   const top = Math.max(0, y - scale * 3.15);
   const right = Math.min(game.W, x + scale * 4.05);
   const bottom = Math.min(game.H, y + scale * (compact ? 2.63 : 2.37));
   Object.assign(dom.aircraftGrip.style, { left: left + 'px', top: top + 'px', width: (right - left) + 'px', height: (bottom - top) + 'px' });
-  if (game.state === STATE.READY) paintShowcase();
 }
 
 function resetWorld(skipCourse = false) {
@@ -193,26 +199,37 @@ function setDifficulty(key, persist = true) {
 
 function setMode(view, focus = true) {
   const previousView = game.menuView;
-  if (view !== 'home') cancelShowcaseDrag();
+  cancelShowcaseDrag();
   game.menuView = view;
-  if (view === 'levels' || view === 'endless') game.mode = view;
+  if (view === 'levels' || view === 'endless') {
+    game.mode = view;
+    sound.init();
+  }
   dom.startScreen.dataset.view = view;
   dom.homeMenu.hidden = view !== 'home';
+  dom.aircraftGrip.hidden = view !== 'home' && view !== 'wardrobe';
   dom.menuTopbar.hidden = view === 'home';
   dom.levelMenu.hidden = view !== 'levels';
   dom.endlessMenu.hidden = view !== 'endless';
   dom.settingsMenu.hidden = view !== 'settings';
+  dom.wardrobeMenu.hidden = view !== 'wardrobe';
   dom.startScreen.scrollTop = 0;
   if (view === 'levels') levelMap.open();
-  if ((view === 'home' || view === 'settings') && game.W > 1) paintShowcase();
+  if (view === 'wardrobe') wardrobe.open();
+  if ((view === 'home' || view === 'settings' || view === 'wardrobe') && game.W > 1) {
+    layoutShowcaseGrip();
+    paintShowcase();
+  }
   if (!focus) return;
   if (view === 'home') {
-    const entry = { levels: dom.levelMode, endless: dom.endlessMode, settings: dom.settingsMode };
+    const entry = { levels: dom.levelMode, endless: dom.endlessMode, settings: dom.settingsMode, wardrobe: dom.wardrobeMode };
     entry[previousView]?.focus({ preventScroll: true });
   } else if (view === 'levels') {
     dom.levelGrid.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   } else if (view === 'settings') {
     dom.musicLevel.focus({ preventScroll: true });
+  } else if (view === 'wardrobe') {
+    dom.liveryCards.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   } else {
     dom.difficultyOptions.querySelector('.active')?.focus({ preventScroll: true });
   }
@@ -768,7 +785,7 @@ function updateLightning(dt) {
     return;
   }
   const cue = warningPulse(charge, now);
-  if (cue && cue.beat !== game.lastWarningBeat && now < charge.strikeAt) {
+  if (cue && cue.beat !== game.lastWarningBeat) {
     game.lastWarningBeat = cue.beat;
     sound.lightningWarning(cue.progress);
   }
@@ -1019,7 +1036,7 @@ function frame(now) {
   const dt = clamp((now - game.lastT) / 1000, 0, 0.05);
   game.lastT = now;
   if (game.state === STATE.READY) {
-    const showingAircraft = game.menuView === 'home' || game.menuView === 'settings';
+    const showingAircraft = ['home', 'settings', 'wardrobe'].includes(game.menuView);
     if (showingAircraft) {
       const animate = !reducedMotion.matches;
       if (animate) menuTime += dt;
@@ -1043,6 +1060,7 @@ function init() {
     sound.muted = false;
   }
   game.diff = DIFFICULTIES[game.difficultyKey];
+  wardrobe.load();
   game.levelProgress = loadLevelStars();
   game.bossCheckpoints = loadBossCheckpoints();
   const firstIncomplete = game.levelProgress.indexOf(0);

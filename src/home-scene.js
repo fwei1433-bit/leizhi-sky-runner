@@ -1,5 +1,6 @@
 import { TAU } from './math.js';
-import { createShowcaseAircraft } from './showcase-aircraft.js';
+import { createHelicopterModel } from './helicopter-model.js';
+import { HELICOPTER_LIVERIES } from './helicopter-livery.js';
 import { SHOWCASE_AUTO_SPEED, SHOWCASE_START_ANGLE } from './showcase-orbit.js';
 
 const deck = [[-3.05, -3.50], [3.05, -3.50], [3.94, -2.61], [3.94, 2.61],
@@ -135,14 +136,28 @@ function drawSkidShadows(ctx, project, scale) {
   ctx.restore();
 }
 
-export function getShowcaseLayout(w, h) {
+export function getShowcaseLayout(w, h, wardrobe = false) {
   const compact = w <= 720 && h >= w;
   const scale = compact ? Math.min(w * 0.102, h * 0.12) : Math.min(w * 0.065, h * 0.115);
+  if (wardrobe) {
+    const desktop = w >= 1000;
+    return { x: w * (compact ? 0.50 : desktop ? 0.695 : 0.71), y: h * (compact ? 0.475 : 0.625),
+      scale: desktop ? scale * 0.96 : scale, compact };
+  }
   return { x: w * (compact ? 0.50 : 0.677), y: h * (compact ? 0.56 : 0.641), scale, compact };
 }
 
+export function createLiveryPreview() {
+  const aircraft = createHelicopterModel(false);
+  const angle = 1.07;
+  return (canvas, livery) => {
+    const project = projector(73, 67, 24, angle);
+    aircraft.draw(canvas.getContext('2d'), project, angle, 0.54, 1.25, true, livery);
+  };
+}
+
 export function createHomeScene(game, ctx, drawGameCloud) {
-  const aircraft = createShowcaseAircraft();
+  const aircraft = createHelicopterModel();
   const banks = [
     [-0.04, 0.39, 0.49, 0.79, 0.0036], [0.92, 0.40, 0.56, 0.90, 0.0033], [0.41, 0.58, 0.55, 0.55, 0.0024],
     [0.07, 0.71, 0.58, 0.88, 0.0064], [0.68, 0.79, 0.82, 0.78, 0.0045], [1.12, 0.75, 0.65, 0.89, 0.0062],
@@ -184,7 +199,7 @@ export function createHomeScene(game, ctx, drawGameCloud) {
 
   return function renderHome(time, yaw = SHOWCASE_START_ANGLE + time * SHOWCASE_AUTO_SPEED) {
     const { W: w, H: h, DPR: ratio } = game;
-    const { x, y, scale } = getShowcaseLayout(w, h);
+    const { x, y, scale } = getShowcaseLayout(w, h, game.menuView === 'wardrobe');
     const deckView = projector(x, y, scale, 0);
     const aircraftView = projector(x, y, scale, yaw);
 
@@ -195,7 +210,7 @@ export function createHomeScene(game, ctx, drawGameCloud) {
     shadow(ctx, aircraftView([0, 0, 1.54]), scale * 1.25, scale * 0.37);
     shadow(ctx, aircraftView([0, 0, -0.40]), scale * 1.45, scale * 0.59);
     drawSkidShadows(ctx, aircraftView, scale);
-    aircraft.draw(ctx, aircraftView, yaw, time, ratio);
+    aircraft.draw(ctx, aircraftView, yaw, time * 8.4 + 0.38, ratio, true, HELICOPTER_LIVERIES[game.liveryKey]);
     ctx.restore();
   };
 }

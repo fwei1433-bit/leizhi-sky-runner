@@ -20,7 +20,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
     }
 
     if (game.state === STATE.READY) {
-      if (game.menuView === 'settings') {
+      if (game.menuView === 'settings' || game.menuView === 'wardrobe') {
         if (code === 'Escape') setMode('home');
         return;
       }
@@ -124,6 +124,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
   });
   dom.levelMode.addEventListener('click', () => setMode('levels'));
   dom.endlessMode.addEventListener('click', () => setMode('endless'));
+  dom.wardrobeMode.addEventListener('click', () => setMode('wardrobe'));
   dom.settingsMode.addEventListener('click', () => setMode('settings'));
   dom.exitGame.addEventListener('click', exitGame);
   dom.levelGrid.addEventListener('click', event => {

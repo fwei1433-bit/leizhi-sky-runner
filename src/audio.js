@@ -2,6 +2,8 @@ import { CRASH_DIVE_TIME } from './config.js';
 
 const MUSIC_LEVEL = 0.11;
 const CRASH_MUSIC_FADE_MS = 220;
+const ELBOW_CUE_TIME = 0.92;
+const ELBOW_FADE_TIME = 0.036;
 // Cue points in the supplied recording, measured after decoding.
 const FALL_START = 0.028;
 const FALL_END = 1.44;
@@ -12,10 +14,12 @@ export function createAudio(dom) {
   const music = document.getElementById('flightMusic');
   const cruiseTrack = music.getAttribute('src');
   let theme = 'cruise';
-  const crashData = fetch(document.getElementById('crashEffect').src)
+  const loadAudio = url => fetch(url)
     .then(response => response.ok ? response.arrayBuffer() : null)
     .catch(() => null);
+  const crashData = loadAudio(document.getElementById('crashEffect').src);
   const elbowClips = document.getElementById('elbowClips').content.querySelectorAll('audio');
+  const elbowData = Array.from(elbowClips, clip => loadAudio(clip.getAttribute('src')));
   const elbowBuffers = [];
   let activeElbow = null;
   let musicVolume = MUSIC_LEVEL;
@@ -55,8 +59,10 @@ export function createAudio(dom) {
     const { source, gain } = activeElbow;
     activeElbow = null;
     const now = sound.ac.currentTime;
-    gain.gain.setTargetAtTime(0, now, 0.008);
-    source.stop(now + 0.035);
+    if (gain.gain.cancelAndHoldAtTime) gain.gain.cancelAndHoldAtTime(now);
+    else gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, 0.004);
+    source.stop(now + 0.019);
   }
 
   const sound = {
@@ -88,9 +94,8 @@ export function createAudio(dom) {
           .then(data => data && this.ac.decodeAudioData(data))
           .then(buffer => { crashBuffer = buffer; })
           .catch(() => {});
-        for (const clip of elbowClips) {
-          fetch(clip.getAttribute('src'))
-            .then(response => response.ok ? response.arrayBuffer() : null)
+        for (const pending of elbowData) {
+          pending
             .then(data => data && this.ac.decodeAudioData(data))
             .then(buffer => { if (buffer) elbowBuffers.push(buffer); })
             .catch(() => {});
@@ -300,12 +305,17 @@ export function createAudio(dom) {
       if (!this.ready || this.muted) return;
       stopElbow();
       if (!elbowBuffers.length) {
-        this.noise(0.23, 0.055, 620, 'bandpass');
+        this.noise(0.09, 0.055, 620, 'bandpass');
         return;
       }
       const source = this.ac.createBufferSource();
       const gain = this.ac.createGain();
       source.buffer = elbowBuffers[Math.floor(Math.random() * elbowBuffers.length)];
+      const now = this.ac.currentTime;
+      const duration = Math.min(source.buffer.duration, ELBOW_CUE_TIME);
+      const end = now + duration;
+      gain.gain.setValueAtTime(1, end - Math.min(duration, ELBOW_FADE_TIME));
+      gain.gain.linearRampToValueAtTime(0, end);
       source.connect(gain);
       gain.connect(this.effectsGain);
       activeElbow = { source, gain };
@@ -314,7 +324,7 @@ export function createAudio(dom) {
         gain.disconnect();
         if (activeElbow?.source === source) activeElbow = null;
       };
-      source.start();
+      source.start(now, 0, duration);
     },
     boost() {
       this.noise(0.75, 0.15, 1600, 'bandpass');
