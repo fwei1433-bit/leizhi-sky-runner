@@ -838,6 +838,7 @@ function updateBossFight(dt) {
         sound.noise(0.6, 0.1, 950, 'bandpass');
       }
       break;
+    case 'kingTornadoBeat':
     case 'kingCloudBeat':
     case 'kingRelease':
       if (boss.kingAttack.kind !== 'flock') sound.noise(0.83, 0.14, 670, 'lowpass');

@@ -5,8 +5,15 @@ import { createBirdCell } from './track.js';
 export const KING_PATTERNS = ['flock', 'clouds', 'tornado'];
 export const KING_FLOCK_TIME = 7;
 export const CLOUD_LENGTH = 5;
-const CLOUD_SECOND_DELAY = 0.71;
+export const KING_CLOUD_PATCHES = 4;
+const CLOUD_PATCH_DELAY = 0.71;
 const CLOUD_START = 24;
+
+export function chooseKingPatterns(random) {
+  const pool = KING_PATTERNS.slice();
+  return [pool.splice(Math.floor(random() * pool.length), 1)[0],
+    pool[Math.floor(random() * pool.length)]];
+}
 
 export function kingTier(boss) {
   return clamp(boss.maxHp - boss.hp, 0, 3);
@@ -30,23 +37,31 @@ export function createKingAttack(kind, tier, random, x = 0, z = 34) {
   }
   if (kind === 'clouds') {
     const width = tier >= 2 ? 4 : 3;
-    const gap = tier === 0 ? 6 : tier === 1 ? 5 : 4;
-    return { kind, windup: 1.24, width, gap, leftFirst: random() < 0.5, traveled: 0, secondPatch: [] };
+    const gap = [5, 4, 4, 3][tier];
+    return { kind, windup: 1.24, width, gap, leftFirst: random() < 0.5, traveled: 0, pendingPatches: [], released: 1 };
   }
-  const amplitude = 4.55 + tier * 0.13;
-  const direction = random() < 0.5 ? -1 : 1;
-  return {
-    kind, windup: 1.15, amplitude, direction, fromZ: z - 1.8,
-    phase: Math.asin(clamp(x / amplitude, -1, 1)),
-    period: [2.35, 2.17, 1.98, 1.81][tier],
-    duration: 3.32 - tier * 0.11, radius: 1.25 + tier * 0.11,
-    crossed: false
-  };
+  const tornadoes = Array.from({ length: 3 }, (_, i) => {
+    const direction = random() < 0.5 ? -1 : 1;
+    const destination = LANE_CENTERS[Math.floor(random() * LANE_COUNT)];
+    const tornado = {
+      fromZ: z - 1.8, fromX: x, destination, direction, amplitude: 5.05 + tier * 0.04,
+      at: i * [1.4, 1.25, 1.1, 0.98][tier],
+      period: [2.35, 2.17, 1.98, 1.81][tier],
+      duration: 3.32 - tier * 0.11, radius: 1.25 + tier * 0.11, crossed: false
+    };
+    const angle = Math.asin(clamp(destination / tornado.amplitude, -1, 1));
+    const arrivalAngle = random() < 0.5 ? angle : Math.PI - angle;
+    tornado.phase = arrivalAngle - direction * tornadoCrossingTime(tornado) * 2 * Math.PI / tornado.period;
+    return tornado;
+  });
+  return { kind, windup: 1.15, direction: tornadoes[0].direction, tornadoes, released: 1 };
 }
 
 export function tornadoAt(attack, time) {
+  const blend = clamp(time / 0.54, 0, 1);
+  const wave = attack.amplitude * Math.sin(attack.phase + attack.direction * time * 2 * Math.PI / attack.period);
   return {
-    x: attack.amplitude * Math.sin(attack.phase + attack.direction * time * 2 * Math.PI / attack.period),
+    x: lerp(attack.fromX, wave, blend ** 2 * (3 - 2 * blend)),
     z: lerp(attack.fromZ, -7, time / attack.duration),
     radius: attack.radius
   };
@@ -59,13 +74,13 @@ function row(depth, cells) {
 export function launchKingAttack(attack, random) {
   if (attack.kind !== 'clouds') return [];
   const rows = [];
-  for (let patch = 0; patch < 2; patch++) {
-    const left = patch === 0 ? attack.leftFirst : !attack.leftFirst;
+  for (let patch = 0; patch < KING_CLOUD_PATCHES; patch++) {
+    const left = patch % 2 === 0 ? attack.leftFirst : !attack.leftFirst;
     const first = left ? 0 : LANE_COUNT - attack.width;
     for (let tile = 0; tile < CLOUD_LENGTH; tile++) {
       const depth = CLOUD_START + (patch * (CLOUD_LENGTH + attack.gap) + tile) * ROW_GAP;
       const cells = Array.from({ length: attack.width }, (_, i) =>
-        ({ type: 'low', lane: first + i, seed: random() }));
+        ({ type: 'tall', lane: first + i, seed: random() }));
       rows.push(row(depth, cells));
     }
   }
@@ -75,10 +90,11 @@ export function launchKingAttack(attack, random) {
 export function kingAttackDuration(attack, speed) {
   if (attack.kind === 'flock') return KING_FLOCK_TIME + BIRD_ENTRY_DISTANCE / speed + 0.2;
   if (attack.kind === 'clouds') {
-    const last = CLOUD_START + (2 * CLOUD_LENGTH + attack.gap - 1) * ROW_GAP;
+    const last = CLOUD_START + (KING_CLOUD_PATCHES * CLOUD_LENGTH + (KING_CLOUD_PATCHES - 1) * attack.gap - 1) * ROW_GAP;
     return last / speed + 0.26;
   }
-  return attack.duration + 0.25;
+  const last = attack.tornadoes.at(-1);
+  return last.at + last.duration + 0.25;
 }
 
 export function tornadoCrossingTime(attack) {
@@ -97,18 +113,27 @@ export function advanceKingAttack(boss, dt, player, previousX, distanceStep) {
   }
   if (attack.kind === 'clouds') {
     attack.traveled += distanceStep;
-    if (attack.secondPatch.length && boss.age >= CLOUD_SECOND_DELAY) {
-      boss.kingRows.push(...attack.secondPatch.map(row => ({ ...row, depth: row.depth - attack.traveled })));
-      attack.secondPatch.length = 0;
-      return 'kingCloudBeat';
+    let released = false;
+    while (attack.pendingPatches.length && boss.age >= attack.released * CLOUD_PATCH_DELAY) {
+      boss.kingRows.push(...attack.pendingPatches.shift().map(row => ({ ...row, depth: row.depth - attack.traveled })));
+      attack.released++;
+      released = true;
     }
-    return null;
+    return released ? 'kingCloudBeat' : null;
   }
-  if (attack.crossed) return null;
-  const crossing = tornadoCrossingTime(attack);
-  if (boss.age < crossing) return null;
-  attack.crossed = true;
-  const fraction = clamp((crossing - (boss.age - dt)) / Math.max(0.001, dt), 0, 1);
-  const position = tornadoAt(attack, crossing);
-  return Math.abs(lerp(previousX, player.x, fraction) - position.x) < position.radius ? 'tornadoCollision' : null;
+
+  let event = null;
+  while (attack.released < attack.tornadoes.length && boss.age >= attack.tornadoes[attack.released].at) {
+    attack.released++;
+    event = 'kingTornadoBeat';
+  }
+  for (const tornado of attack.tornadoes) {
+    const crossing = tornado.at + tornadoCrossingTime(tornado);
+    if (tornado.crossed || boss.age < crossing) continue;
+    tornado.crossed = true;
+    const fraction = clamp((crossing - (boss.age - dt)) / Math.max(0.001, dt), 0, 1);
+    const position = tornadoAt(tornado, crossing - tornado.at);
+    if (Math.abs(lerp(previousX, player.x, fraction) - position.x) < position.radius) event = 'tornadoCollision';
+  }
+  return event;
 }

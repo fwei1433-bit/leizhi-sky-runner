@@ -212,20 +212,27 @@ export function drawKingWind(ctx, boss, project) {
     return;
   }
   if (attack.kind !== 'tornado' || boss.phase !== 'kingAttack') return;
-  const time = Math.min(boss.age, attack.duration);
-  const fade = clamp((boss.duration - boss.age) / 0.24, 0, 1);
-  const growth = clamp(boss.age / 0.46, 0, 1);
+  for (const tornado of attack.tornadoes.slice().reverse()) {
+    const age = boss.age - tornado.at;
+    if (age >= 0 && age < tornado.duration + 0.24) drawTornado(ctx, tornado, age, boss.time, project);
+  }
+}
+
+function drawTornado(ctx, attack, age, worldTime, project) {
+  const time = Math.min(age, attack.duration);
+  const fade = clamp((attack.duration + 0.24 - age) / 0.24, 0, 1);
+  const growth = clamp(age / 0.46, 0, 1);
   const funnelHeight = lerp(0.5, 7.1, 1 - (1 - growth) ** 2);
   const slices = 16;
   const pointAt = (v, angle = 0, edge = 0) => {
     const core = tornadoAt(attack, time - v * 0.33);
-    const radius = attack.radius * (0.33 + v ** 1.58 * 1.26) * (1 + Math.sin(v * 15 + boss.time * 3.9) * v * 0.075);
+    const radius = attack.radius * (0.33 + v ** 1.58 * 1.26) * (1 + Math.sin(v * 15 + worldTime * 3.9) * v * 0.075);
     return project(core.x + Math.cos(angle) * radius * edge, 0.1 + v * funnelHeight,
       core.z + Math.sin(angle) * radius * edge);
   };
 
   ctx.save();
-  ctx.globalAlpha = fade * clamp(boss.age * 7 + 0.32, 0, 1);
+  ctx.globalAlpha = fade * clamp(age * 7 + 0.32, 0, 1);
   const foot = pointAt(0);
   const base = tornadoAt(attack, time);
   const dust = ctx.createRadialGradient(foot.x, foot.y, 0, foot.x, foot.y, foot.s * attack.radius);
@@ -272,7 +279,7 @@ export function drawKingWind(ctx, boss, project) {
     ctx.beginPath();
     for (let i = 0; i <= 95; i++) {
       const v = i / 95;
-      const twist = v ** 0.87 * 29 + strand * TAU / 7 - boss.time * 18 + Math.sin(v * 12 + strand) * 0.38;
+      const twist = v ** 0.87 * 29 + strand * TAU / 7 - worldTime * 18 + Math.sin(v * 12 + strand) * 0.38;
       const p = pointAt(v, twist, 0.87 + Math.sin(v * 9 + strand) * 0.09);
       ctx.lineTo(p.x, p.y);
     }
@@ -283,8 +290,8 @@ export function drawKingWind(ctx, boss, project) {
   ctx.restore();
 
   for (let i = 0; i < 34; i++) {
-    const v = (i * 0.618 + boss.time * 0.8) % 1;
-    const turn = i * 2.4 + boss.time * 14;
+    const v = (i * 0.618 + worldTime * 0.8) % 1;
+    const turn = i * 2.4 + worldTime * 14;
     const p = pointAt(v, turn, 1.2 + (i % 5) * 0.085);
     const size = clamp(p.s * 0.047, 0.75, 3.8);
     ctx.fillStyle = i % 3 ? '#cbd9e2b0' : '#586279bc';

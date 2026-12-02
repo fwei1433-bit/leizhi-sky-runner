@@ -1,6 +1,6 @@
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, damp, easeInOutCubic, lerp } from './math.js';
-import { CLOUD_LENGTH, KING_PATTERNS, createKingAttack, kingTier, launchKingAttack, kingAttackDuration, advanceKingAttack } from './bird-king.js';
+import { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, kingAttackDuration, advanceKingAttack } from './bird-king.js';
 import { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } from './boss-specials.js';
 
 export const BOSSES = Object.freeze({
@@ -9,7 +9,7 @@ export const BOSSES = Object.freeze({
   10: { kind: 'missile', name: '琥珀武装机', hp: 4, color: '#ffbb57',
     guide: '第一发变蓝时按 S 弹反。避开后续攻势，待武装机降温时结算回击。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
-    guide: '留意鸟群、交替封路的低云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
+    guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
   20: { kind: 'carrier', name: '云鲸运输机', hp: 5, color: '#87f4e1',
     guide: '从相邻航道肘击侦察机收集零件。运输机虚弱时，每 3 个零件可按 F 发射导弹。' }
 });
@@ -79,7 +79,7 @@ export function createBoss(number, random = Math.random) {
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
     salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
-    kingAttack: null, kingCursor: 0, kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
+    kingAttack: null, kingCursor: 0, kingPatterns: [], kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
   };
 }
@@ -125,6 +125,7 @@ function startRound(boss, player) {
   }
   if (boss.kind === 'birdKing') {
     boss.kingCursor = 0;
+    boss.kingPatterns = chooseKingPatterns(boss.random);
     boss.weakLane = clamp(laneAt(player.x), 1, 3);
     return startKingPattern(boss);
   }
@@ -132,7 +133,7 @@ function startRound(boss, player) {
 }
 
 function startKingPattern(boss) {
-  boss.kingAttack = createKingAttack(KING_PATTERNS[boss.kingCursor], kingTier(boss), boss.random, boss.x, boss.z);
+  boss.kingAttack = createKingAttack(boss.kingPatterns[boss.kingCursor], kingTier(boss), boss.random, boss.x, boss.z);
   phase(boss, 'kingWindup', boss.kingAttack.windup);
   return 'kingCue';
 }
@@ -433,7 +434,9 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
       if (attack.kind === 'clouds') {
         const patches = launchKingAttack(attack, boss.random);
         boss.kingRows.push(...patches.slice(0, CLOUD_LENGTH));
-        attack.secondPatch = patches.slice(CLOUD_LENGTH);
+        for (let i = CLOUD_LENGTH; i < patches.length; i += CLOUD_LENGTH) {
+          attack.pendingPatches.push(patches.slice(i, i + CLOUD_LENGTH));
+        }
       }
       phase(boss, 'kingAttack', kingAttackDuration(attack, Math.max(1, forwardSpeed ?? 30)));
       return 'kingRelease';
@@ -442,7 +445,7 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
       const event = advanceKingAttack(boss, dt, player, previousX, (forwardSpeed ?? 30) * dt);
       if (event || !elapsed) return event;
       boss.kingAttack = null;
-      if (++boss.kingCursor < KING_PATTERNS.length) return startKingPattern(boss);
+      if (++boss.kingCursor < boss.kingPatterns.length) return startKingPattern(boss);
       return finishAssault(boss);
     }
     case 'specialWarn': {
@@ -513,7 +516,7 @@ export function bossPrompt(boss, player) {
   if (state === 'arrival') return { text: boss.guide };
   if (state === 'victory') return { text: '目标击败' };
   if (boss.kingAttack) {
-    const text = { flock: '鸟群来袭', clouds: '交替低云', tornado: '蛇形龙卷风' }[boss.kingAttack.kind];
+    const text = { flock: '鸟群来袭', clouds: '交替高云', tornado: '蛇形龙卷风' }[boss.kingAttack.kind];
     return { text };
   }
   if (boss.special) {

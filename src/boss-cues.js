@@ -103,22 +103,25 @@ export function createBossCues(game, ctx, camera) {
   }
 
   function paintLaserLane(x, power) {
+    const shimmer = (1 + Math.sin(game.boss.age * 9 + 4.6 * power)) * 0.5;
+    ctx.save();
+    ctx.globalAlpha = 0.51 + shimmer * 0.28;
     const edge = LANE_WIDTH * 0.48;
     const near = -4.6;
     const far = 28;
     const nearLeft = project(x - edge, 0.04, near), nearRight = project(x + edge, 0.04, near);
     const farLeft = project(x - edge, 0.04, far), farRight = project(x + edge, 0.04, far);
     const fill = ctx.createLinearGradient(0, farLeft.y, 0, nearLeft.y);
-    fill.addColorStop(0, 'rgba(190,11,38,.18)');
-    fill.addColorStop(0.5, 'rgba(223,22,47,' + (0.24 + power * 0.19) + ')');
-    fill.addColorStop(1, 'rgba(171,8,32,' + (0.48 + power * 0.17) + ')');
+    fill.addColorStop(0, 'rgba(237,84,107,.11)');
+    fill.addColorStop(0.5, 'rgba(240,78,104,' + (0.16 + power * 0.13) + ')');
+    fill.addColorStop(1, 'rgba(220,53,83,' + (0.30 + power * 0.12) + ')');
     polygon([farLeft, farRight, nearRight, nearLeft]);
     ctx.fillStyle = fill;
     ctx.fill();
 
     for (const [a, b] of [[farLeft, nearLeft], [farRight, nearRight]]) {
-      line([a, b], '#83132ac4', 3.8);
-      line([a, b], '#ff8b8e', 1.45);
+      line([a, b], '#a82c4680', 2.8);
+      line([a, b], '#ff9fac', 1.35);
     }
 
     // A short cross-hatched collar sits at the actual player crossing plane.
@@ -127,9 +130,10 @@ export function createBossCues(game, ctx, camera) {
       const x1 = x0 + edge * 0.18;
       polygon([project(x0, 0.05, -0.65), project(x1, 0.05, -0.65),
         project(x1 + edge * 0.14, 0.05, 0.16), project(x0 + edge * 0.14, 0.05, 0.16)]);
-      ctx.fillStyle = '#ffe1cda6';
+      ctx.fillStyle = '#ffcfcea0';
       ctx.fill();
     }
+    ctx.restore();
   }
 
   function world(cue) {
