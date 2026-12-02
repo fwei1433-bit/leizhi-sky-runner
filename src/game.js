@@ -1,3 +1,4 @@
+import { makeCrashPlume, advanceCrashPlume } from './crash-plume.js';
 import {
   LANE_COUNT, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
   INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
@@ -13,6 +14,7 @@ import { LEVEL_ROUTE, createLevelMap } from './level-map.js';
 import { createSession } from './session.js';
 import { getGameDom } from './dom.js';
 import { createAudio } from './audio.js';
+import { impactReason, playBattleHit, playBossDischarge } from './battle-sound.js';
 import { createCamera } from './camera.js';
 import { createEffects } from './effects.js';
 import { createHud } from './hud.js';
@@ -20,6 +22,10 @@ import { createScene } from './scene.js';
 import { createHomeScene, getShowcaseLayout } from './home-scene.js';
 import { bindShowcaseDrag, createShowcaseOrbit } from './showcase-orbit.js';
 import { bindInput } from './input.js';
+import {
+  BOSSES, createBoss, advanceBoss, bossAction, bossParry, bossScoutElbow,
+  loadBossCheckpoints, saveBossCheckpoints
+} from './bosses.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
@@ -36,7 +42,7 @@ const {
   spawnBoostSlam, spawnShieldBurst, spawnCloudShatter, spawnFeathers, spawnSmoke,
   updateParticles, updateScreenEffects, createExplosion, spawnTakeoffVapor
 } = createEffects(game, camera);
-const { updateBuffHud, updateHud, showCoinGain, updateDifficultyUI, updateLightningHud } = createHud(game, dom);
+const { updateBuffHud, updateHud, updateBossHud, showCoinGain, updateDifficultyUI, updateLightningHud } = createHud(game, dom);
 const { buildBackground, drawDecorativeCloud, render } = createScene(game, ctx, camera);
 const renderHome = createHomeScene(game, ctx, drawDecorativeCloud);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -64,13 +70,14 @@ function resize() {
   if (game.state === STATE.READY) paintShowcase();
 }
 
-function resetWorld() {
+function resetWorld(skipCourse = false) {
   buildBackground();
   game.distance = 0;
   game.prevDistance = 0;
   game.speed = game.diff.baseSpeed;
-  game.track = createTrack(game.diff, Math.random, game.level);
-  game.rows = game.track.advance(game.distance);
+  game.boss = null;
+  game.track = skipCourse ? null : createTrack(game.diff, Math.random, game.level);
+  game.rows = game.track ? game.track.advance(game.distance) : [];
   game.weather = createWeather(game.diff, Math.random, game.level ? LEVEL_SECONDS - 1.5 : Infinity);
   game.lastWarningBeat = -1;
   game.lightningHit = 0;
@@ -124,6 +131,11 @@ function changeLane(dir) {
   if (game.state !== STATE.PLAYING) return;
   const next = clamp(game.player.targetLane + dir, 0, LANE_COUNT - 1);
   if (next === game.player.targetLane) return;
+  if (game.boss && bossScoutElbow(game.boss, game.player, next)) {
+    sound.coin();
+    game.shake = 4;
+    updateHud();
+  }
   game.player.targetLane = next;
   sound.lane();
   spawnLanePuff(dir);
@@ -141,12 +153,31 @@ function tryJump() {
 }
 
 function tryDefense() {
-  if (game.state !== STATE.PLAYING || game.diff.lightning === false) return;
+  if (game.state !== STATE.PLAYING) return;
+  if (game.boss) {
+    const result = bossParry(game.boss, game.player);
+    if (result === 'parry') {
+      sound.defense();
+      if (game.boss.perfectParry) sound.tone(1080,0.25,'sine',0.11,650,0.04);
+    }
+    if (result) updateHud();
+    return;
+  }
+  if (game.diff.lightning === false) return;
   const field = activateField(game.field, game.runSeconds);
   if (field === game.field) return;
   game.field = field;
   sound.defense();
   updateLightningHud();
+}
+
+function tryBossAction() {
+  if (game.state !== STATE.PLAYING || !game.boss || dom.bossAction.hidden) return;
+  const result = bossAction(game.boss, game.player);
+  if (!result) return;
+  if (result === 'launch') sound.defense();
+  else sound.noise(0.23, 0.055, 620, 'bandpass');
+  updateHud();
 }
 
 function setDifficulty(key, persist = true) {
@@ -197,18 +228,26 @@ function exitGame() {
 
 function renderLevelMenu() {
   const number = game.selectedLevel;
+  const level = getLevel(number);
   levelMap.update(number, game.levelProgress);
   const briefing = {
     1: ['低云', '用 ← / → 变道，或按 ↑ / 空格飞越低云。'],
     2: ['高云', '优先变道。也可提前飞跃，让直升机在越过整格时保持高位。'],
     3: ['海鸟', '海鸟从斜上方飞入。接近两格时，避开红色虚线框标出的航道。'],
     4: ['连续避障', '提前看前方两行，留出变道或飞跃的空间。'],
-    5: ['雷电天气', '天空变紫后留意红色闪电提示。它快速闪烁时按 S / ↓ 开启防御。']
+    5: ['雷电天气', '天空变紫后留意红色闪电提示。它快速闪烁时按 S / ↓ 开启防御。'],
+    18: ['高云警戒', '从本关起，撞上高云会直接坠机。看到高云时提前变道。']
   };
   const [topic, tip] = briefing[number] ?? ['云海巡航', '留意高云、海鸟与雷电预警，沿途收集金币。'];
-  dom.levelBriefTitle.textContent = '第 ' + number + ' 关 · ' + topic;
-  dom.levelBriefTip.textContent = tip;
-  dom.levelBriefCoins.textContent = '60 秒 · ' + getLevel(number).coins + ' 枚金币';
+  const boss = BOSSES[number];
+  const checkpoint = game.bossCheckpoints[number] !== undefined;
+  dom.levelBriefTitle.textContent = '第 ' + number + ' 关 · ' + (boss?.name ?? topic);
+  dom.levelBriefTip.textContent = boss
+    ? (checkpoint ? '终点存档已保存。' : '飞行满 60 秒后进入 Boss 战。' + (number === 5 ? tip : '')) + boss.guide
+    : tip;
+  dom.levelStartTitle.textContent = checkpoint ? '继续 Boss 战' : '起飞';
+  dom.replayRoute.hidden = !checkpoint;
+  dom.levelBriefCoins.textContent = '60 秒 · 大金币 ' + level.bigCoins + ' · 小金币 ' + (level.coins - level.bigCoins * 5);
   dom.levelBriefCoords.textContent = LEVEL_ROUTE[number - 1].map(value => value.toFixed(7)).join(', ');
   const stars = game.levelProgress[number - 1];
   dom.levelBriefStars.textContent = stars ? '★'.repeat(stars) + ' · ' + stars + ' 星' : '尚未通关';
@@ -216,8 +255,7 @@ function renderLevelMenu() {
 }
 
 function selectLevel(number) {
-  if (!Number.isInteger(number) || number < 1 || number > LEVEL_COUNT ||
-    (number > 1 && !game.levelProgress[number - 2])) return;
+  if (!Number.isInteger(number) || number < 1 || number > LEVEL_COUNT) return;
   game.selectedLevel = number;
   renderLevelMenu();
 }
@@ -235,13 +273,12 @@ function returnToMenu() {
   document.body.classList.remove('is-playing');
   resetWorld();
   updateStartBest();
+  renderLevelMenu();
   setMode(game.mode);
 }
 
-function beginRun() {
+function beginRun(replayRoute = false) {
   cancelShowcaseDrag();
-  sound.playMusic(true);
-  sound.start();
   game.level = game.mode === 'levels' ? getLevel(game.selectedLevel) : null;
   game.diff = game.level ?? DIFFICULTIES[game.difficultyKey];
   dom.startScreen.classList.add('hidden');
@@ -250,11 +287,52 @@ function beginRun() {
   dom.hud.classList.remove('hidden');
   dom.vignette.classList.remove('danger', 'heal');
   document.body.classList.remove('is-playing');
-  resetWorld();
+  const checkpoint = replayRoute === true ? undefined : game.bossCheckpoints[game.level?.number];
+  resetWorld(checkpoint !== undefined);
+  if (checkpoint !== undefined) {
+    game.coinsCollected = Math.min(checkpoint, game.level.coins);
+    enterBoss();
+    return;
+  }
+  sound.playMusic(true);
+  sound.start();
   game.state = STATE.TAKEOFF;
+  dom.restartFromPause.textContent = '重新起飞';
   game.intro = { time: 0, climb: 0 };
   game.speed = 0;
   game.lastT = performance.now();
+}
+
+function enterBoss() {
+  game.boss = createBoss(game.level.number);
+  sound.playBossMusic(game.boss.kind);
+  game.state = STATE.PLAYING;
+  game.rows = [];
+  game.track = null;
+  game.weather = createWeather({ ...game.diff, lightning: false });
+  game.field = null;
+  game.lightningHit = 0;
+  game.repairTimer = 0;
+  game.invuln = 0;
+  game.hp = MAX_HP;
+  game.runSeconds = LEVEL_SECONDS;
+  game.distance = levelDistance(game.level, LEVEL_SECONDS);
+  game.prevDistance = game.distance;
+  game.speed = flightSpeed(game.level, LEVEL_SECONDS);
+  game.rotorSpeed = 37;
+  Object.assign(game.player, { x: LANE_CENTERS[2], y: 0, vy: 0, bank: 0, grounded: true, hitKick: 0, targetLane: 2 });
+  game.camX = 0;
+  game.viewOffsetX = 0;
+  game.viewHorizon = game.horizonBase;
+  game.birdWarning = null;
+  game.particles = [];
+  game.bolts = [];
+  game.shockwaves = [];
+  game.lastT = performance.now();
+  dom.restartFromPause.textContent = '重试 Boss 战';
+  document.body.classList.add('is-playing');
+  updateLightningHud();
+  updateHud();
 }
 
 function pauseGame() {
@@ -297,15 +375,19 @@ function finishGameOver(cleared = false) {
     game.bestDistance = Math.max(game.bestDistance, game.runScore);
     saveBest(game.bestDistance);
   }
-  dom.resultTitle.textContent = cleared ? '关卡通过' : level ? '关卡未通过' : '航程结束';
+  const boss = game.boss;
+  dom.resultTitle.textContent = cleared ? (boss ? 'Boss 已击败' : '关卡通过') :
+    boss ? 'Boss 挑战失败' : level ? '关卡未通过' : '航程结束';
   dom.resultStars.classList.toggle('hidden', !cleared);
   dom.resultStars.textContent = cleared ? '★'.repeat(stars) + '  ' + stars + ' 星' + (stars === 4 ? ' · 全金币' : '') : '';
-  dom.crashReason.textContent = cleared ? level.name + ' · 已生存 60 秒' : game.crash?.reason ?? '机体坠毁';
+  dom.crashReason.textContent = cleared ? (boss ? boss.name + ' · 关卡通过' : level.name + ' · 已生存 60 秒') :
+    (game.crash?.reason ?? '机体坠毁') + (boss ? ' · 终点已存档，可直接重试' : '');
+  dom.restartTitle.textContent = boss ? (cleared ? '再战 Boss' : '重试 Boss 战') : '再次起飞';
   dom.nextLevel.classList.toggle('hidden', !cleared || level.number === LEVEL_COUNT);
   dom.resultExtraLabel.textContent = level ? '金币目标' : '最佳纪录';
   dom.finalDistance.innerHTML = game.runScore.toLocaleString('en-US') + '<em>m</em>';
   dom.finalCoins.textContent = level ? game.coinsCollected + ' / ' + level.coins : game.coinsCollected.toLocaleString('en-US');
-  dom.finalTime.textContent = game.runSeconds.toFixed(1) + ' s';
+  dom.finalTime.textContent = (game.runSeconds + (boss?.time ?? 0)).toFixed(1) + ' s';
   dom.finalBest.textContent = level ? Math.floor(game.coinsCollected * 100 / level.coins) + '%' : game.bestDistance.toLocaleString('en-US') + ' m';
   dom.bestText.textContent = game.bestDistance.toLocaleString('en-US');
   dom.startBest.textContent = game.bestDistance.toLocaleString('en-US') + ' m';
@@ -313,11 +395,12 @@ function finishGameOver(cleared = false) {
   dom.coinGain.hidden = true;
   document.body.classList.remove('is-playing');
   dom.vignette.classList.remove('danger');
+  updateHud();
   if (cleared) sound.heal();
   else sound.gameover();
 }
 
-function damageHalf(reason, sourceCell) {
+function damageHalf(reason, sourceCell, hitSound) {
   if (game.state !== STATE.PLAYING || game.invuln > 0) return false;
   game.hp = Math.max(0, game.hp - 1);
   game.invuln = INVULN_TIME;
@@ -325,14 +408,15 @@ function damageHalf(reason, sourceCell) {
   game.flash = Math.max(game.flash, sourceCell === 'lightning' ? 0.3 : 0.22);
   game.flashColor = sourceCell === 'lightning' ? '139,112,255' : '255,115,102';
   game.player.hitKick = 1;
-  spawnDamageBurst(sourceCell === 'lightning' ? '#c9b3ff' : '#ffb28e');
+  spawnDamageBurst(sourceCell === 'lightning' ? '201,179,255' : '255,178,142');
   const cloud = sourceCell?.type === 'low' || sourceCell?.type === 'tall';
+  if (hitSound) playBattleHit(sound, hitSound);
   if (game.hp <= 0) {
     startCrash(reason);
     return true;
   }
-  if (!cloud) sound.hit();
-  game.repairTimer = sourceCell === 'lightning' ? 6.2 : RECOVERY_TIME;
+  if (!cloud && !hitSound) sound.hit();
+  game.repairTimer = game.boss ? 0 : sourceCell === 'lightning' ? 6.2 : RECOVERY_TIME;
   game.smokeAccum = 0;
   dom.vignette.classList.add('danger');
   updateHud(true);
@@ -718,8 +802,86 @@ function triggerLightning() {
   spawnLightningSparks(dst.x, dst.y);
 }
 
+function updateBossFight(dt) {
+  game.prevDistance = game.distance;
+  game.distance += game.speed * dt;
+  game.invuln = Math.max(0, game.invuln - dt);
+  updatePlayer(dt);
+  const boss = game.boss;
+  const event = advanceBoss(boss, dt, game.player, game.speed);
+  if (event === 'scoutCollision') {
+    playBattleHit(sound, event);
+    startCrash(impactReason(event));
+  } else if (impactReason(event)) {
+    damageHalf(impactReason(event), null, event);
+  }
+  switch (event) {
+    case 'specialWarning':
+      sound.tone(295 + boss.special.beat * 83,0.17,'triangle',0.09,185);
+      break;
+    case 'specialFire':
+      playBossDischarge(sound, boss.kind);
+      break;
+    case 'parryWindow':
+      sound.tone(820,0.09,'sine',0.10,225);
+      break;
+    case 'warning':
+      sound.tone(boss.kind === 'laser' && boss.salvo % 2 ? 545 : 325, 0.17, 'triangle', 0.11, 170);
+      break;
+    case 'fire':
+      playBossDischarge(sound, boss.kind);
+      break;
+    case 'shockWarning':
+      sound.tone(174, 0.23, 'triangle', 0.13, -45);
+      sound.tone(460, 0.16, 'triangle', 0.14, 400, Math.max(0, boss.duration - 0.46));
+      break;
+    case 'dodgeFire':
+      sound.noise(0.18, 0.075, 530, 'bandpass');
+      break;
+    case 'lock':
+      sound.tone(690, 0.135, 'square', 0.05, 135);
+      break;
+    case 'reflectImpact':
+      sound.hit();
+      break;
+    case 'carrierWarning':
+      sound.tone(360, 0.12, 'sine', 0.12, 240);
+      sound.tone(520, 0.16, 'sine', 0.11, 220, 0.16);
+      break;
+    case 'carrierFire':
+      playBossDischarge(sound, boss.kind);
+      break;
+    case 'scoutWave':
+      sound.tone(680, 0.135, 'triangle', 0.053, -340);
+      break;
+    case 'weak':
+      sound.tone(270, 0.36, 'triangle', 0.07, -150);
+      break;
+    case 'breakaway':
+      sound.noise(0.37, 0.11, 880, 'bandpass');
+      break;
+    case 'bossHit':
+      game.shake = boss.hp ? 7 : 14;
+      sound.hit();
+      if (!boss.hp) {
+        const point = project(boss.x, 1.1, boss.z);
+        createExplosion(point.x, point.y);
+      }
+      break;
+    case 'victory': finishGameOver(true); break;
+  }
+  updateParticles(dt);
+  if (event || game.worldTime - game.lastHudSync > 0.045) {
+    updateHud();
+    game.lastHudSync = game.worldTime;
+  } else {
+    updateBossHud();
+  }
+}
+
 function update(dt) {
   game.worldTime += dt;
+  sound.rotorSpeed(game.rotorSpeed);
   game.rotorAngle = (game.rotorAngle + game.rotorSpeed * dt) % TAU;
   updateScreenEffects(dt);
   game.lightningHit = Math.max(0, game.lightningHit - dt);
@@ -751,6 +913,10 @@ function update(dt) {
   }
 
   if (game.state !== STATE.PLAYING) return;
+  if (game.boss) {
+    updateBossFight(dt);
+    return;
+  }
 
   if (game.level) dt = Math.min(dt, Math.max(0, LEVEL_SECONDS - game.runSeconds));
   const previousSeconds = game.runSeconds;
@@ -801,7 +967,12 @@ function update(dt) {
 
   if (game.level && game.runSeconds >= LEVEL_SECONDS) {
     updateHud(true);
-    finishGameOver(true);
+    const number = game.level.number;
+    if (BOSSES[number]) {
+      game.bossCheckpoints[number] = game.coinsCollected;
+      saveBossCheckpoints(game.bossCheckpoints);
+      enterBoss();
+    } else finishGameOver(true);
     return;
   }
 
@@ -819,14 +990,15 @@ function updateCrash(dt) {
 
   if (!game.crash.exploded && game.crash.t >= CRASH_DIVE_TIME) {
     game.crash.exploded = true;
-    const impact = camera.crashView(true);
-    createExplosion(impact.x, impact.y);
-    game.flash = 1.15;
+    const scale = clamp(Math.min(game.W / 650, game.H / 690), 0.55, 1.6);
+    game.crash.plume = makeCrashPlume(scale, game.player.bank * 36);
+    game.flash = 0.42;
     game.flashColor = '255,164,94';
     game.shake = 29;
     sound.crashImpact();
   }
 
+  if (game.crash.plume) advanceCrashPlume(game.crash.plume, dt);
   if (game.crash.t > CRASH_DIVE_TIME + 1.9) {
     finishGameOver();
   }
@@ -874,6 +1046,7 @@ function init() {
   }
   game.diff = DIFFICULTIES[game.difficultyKey];
   game.levelProgress = loadLevelStars();
+  game.bossCheckpoints = loadBossCheckpoints();
   const firstIncomplete = game.levelProgress.indexOf(0);
   game.selectedLevel = firstIncomplete < 0 ? LEVEL_COUNT : firstIncomplete + 1;
   renderLevelMenu();
@@ -884,7 +1057,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
+    beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;
   resetWorld();

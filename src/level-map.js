@@ -1,5 +1,6 @@
 import { LEVEL_COUNT } from './config.js';
 import { clamp, lerp } from './math.js';
+import { BOSSES } from './bosses.js';
 
 // Bounds of the downloaded EPSG:3857 image, expressed in WGS84 degrees.
 const bounds = { north: 34.37, south: 33.55, west: -119.27, east: -117.66 };
@@ -52,7 +53,6 @@ export function createLevelMap(dom) {
   const { mapViewport: viewport, mapStage: stage, mapTrack: canvas } = dom;
   const ctx = canvas.getContext('2d');
   let zoom = 0;
-  let unlocked = 1;
   let selected = 1;
   let drag = null;
 
@@ -60,6 +60,7 @@ export function createLevelMap(dom) {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.level = i + 1;
+    if (BOSSES[i + 1]) button.classList.add('boss-marker');
     button.style.left = (point.x * 100).toFixed(5) + '%';
     button.style.top = (point.y * 100).toFixed(5) + '%';
     const number = document.createElement('b');
@@ -97,8 +98,7 @@ export function createLevelMap(dom) {
     }
 
     stroke(LEVEL_COUNT, '#101b225e', 6);
-    stroke(LEVEL_COUNT, '#e4f2f6b5', 1.7, [3, 5]);
-    if (unlocked > 1) stroke(unlocked, '#8ef7e5', 2.4);
+    stroke(LEVEL_COUNT, '#8ef7e5', 2.1, [4, 4]);
   }
 
   function applyZoom(next, center) {
@@ -150,15 +150,13 @@ export function createLevelMap(dom) {
     },
     update(number, progress) {
       selected = number;
-      const firstIncomplete = progress.indexOf(0);
-      unlocked = firstIncomplete < 0 ? LEVEL_COUNT : firstIncomplete + 1;
       for (const [i, button] of Array.from(dom.levelGrid.children).entries()) {
         const stars = progress[i];
-        button.disabled = i + 1 > unlocked;
         button.classList.toggle('cleared', stars > 0);
         button.setAttribute('aria-pressed', String(i + 1 === selected));
         button.querySelector('small').textContent = stars ? '★' + stars : '';
-        const desc = '第 ' + (i + 1) + ' 关' + (button.disabled ? '，未解锁' : '，' + stars + ' 星');
+        const boss = BOSSES[i + 1];
+        const desc = '第 ' + (i + 1) + ' 关' + (boss ? '，Boss ' + boss.name : '') + (stars ? '，' + stars + ' 星' : '，尚未通关');
         button.setAttribute('aria-label', desc);
         button.title = desc;
       }

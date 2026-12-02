@@ -172,32 +172,45 @@ test('endless speed builds steadily across five difficulties and stays at the ca
   }
 });
 
-test('every 60-second level has a clear finish and a fixed reachable coin budget', () => {
-  assert.equal(getLevel(1).coins, 100);
-  assert.equal(getLevel(20).coins, 300);
-  assert.equal(getLevel(1).obstacleFactor, DIFFICULTIES.normal.obstacleFactor);
-  for (const [number, base, max, ramp] of [[1, 23, 35, 50], [15, 34, 56, 29], [20, 39, 66, 24]]) {
-    const level = getLevel(number);
-    assert.deepEqual([level.baseSpeed, level.maxSpeed, level.rampSeconds], [base, max, ramp]);
-    assert.ok(Math.abs(flightSpeed(level, 60) - (max - (max - base) * Math.exp(-60 / ramp))) < 1e-9);
+test('campaign difficulty climbs gradually to the old Level 14 settings', () => {
+  const peak = getLevel(20);
+  const oldScale = 13 / 14;
+  const oldDifficulty = [
+    ['severity', 0.54, 1.28], ['baseSpeed', 23, 34], ['maxSpeed', 35, 56],
+    ['rampSeconds', 50, 29], ['obstacleFactor', 0.90, 1.57], ['laneChangeChance', 0.51, 0.74],
+    ['birdStart', 145, 96], ['birdGap', 83, 58], ['stormStart', 9, 4]
+  ];
+  for (const [key, first, last] of oldDifficulty) {
+    assert.ok(Math.abs(peak[key] - (first + (last - first) * oldScale)) < 1e-9, key);
   }
-  for (const parameter of ['severity', 'obstacleFactor', 'laneChangeChance', 'birdGap', 'birdStart', 'stormStart']) {
-    assert.equal(getLevel(15)[parameter], DIFFICULTIES.expert[parameter]);
+  assert.ok(getLevel(1).baseSpeed < 23 && getLevel(1).obstacleFactor < 0.90);
+  for (let number = 2; number <= 20; number++) {
+    const previous = getLevel(number - 1);
+    const next = getLevel(number);
+    for (const [key, first, last] of oldDifficulty) {
+      assert.ok((next[key] - previous[key]) * Math.sign(last - first) > 0, key);
+    }
+    assert.ok(flightSpeed(next, 60) > flightSpeed(previous, 60));
+    assert.equal(next.fatalTallCloud, number >= 18);
   }
+});
+
+test('every 60-second level has a clear finish and exactly ten reachable big coins', () => {
+  assert.equal(getLevel(1).coins, 95);
+  assert.equal(getLevel(20).coins, 170);
 
   for (let number = 1; number <= 20; number++) {
     const level = getLevel(number);
     if (number > 1) {
-      const easier = getLevel(number - 1);
-      assert.ok(level.coins > easier.coins);
-      assert.ok(flightSpeed(level, 60) > flightSpeed(easier, 60));
+      assert.ok(level.coins > getLevel(number - 1).coins);
     }
+    assert.equal(level.bigCoins, 10);
     assert.ok(Math.abs(levelDistance(level, 60) - level.finish) < 1e-8);
     assert.equal(level.lightning, number >= 5);
     for (let seed = 1; seed <= 20; seed++) {
       const track = createTrack(level, seededRandom(seed), level);
       let coins = 0, visited = -1, previousLane = 2;
-      let lastHighCoin = -Infinity, highCoins = 0;
+      let lastHighCoin = -Infinity, highCoins = 0, bigCoins = 0, smallCoins = 0;
       for (let distance = 0; distance <= level.finish; distance += ROW_GAP) {
         for (const row of track.advance(distance)) {
           if (row.index <= visited) continue;
@@ -216,6 +229,8 @@ test('every 60-second level has a clear finish and a fixed reachable coin budget
               lastHighCoin = row.wz;
               highCoins++;
             }
+            if (coin.value === 5) bigCoins++;
+            if (coin.value === 1) smallCoins++;
             coins += coin.value;
           }
           if (number === 1) assert.ok(row.cells.every(cell => !cell || cell.type === 'low'));
@@ -223,6 +238,8 @@ test('every 60-second level has a clear finish and a fixed reachable coin budget
         }
       }
       assert.equal(coins, level.coins);
+      assert.equal(bigCoins, 10);
+      assert.equal(smallCoins, level.coins - 50);
       assert.equal(highCoins, level.highCoins);
     }
   }

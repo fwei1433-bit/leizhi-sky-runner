@@ -1,34 +1,42 @@
-import { DIFFICULTIES, LEVEL_SECONDS, LEVEL_COUNT, ROW_GAP } from './config.js';
+import { LEVEL_SECONDS, LEVEL_COUNT, ROW_GAP } from './config.js';
 import { lerp } from './math.js';
 
-const firstLevelSpeed = { baseSpeed: 23, maxSpeed: 35, rampSeconds: 50 };
-const fifteenthLevelSpeed = { baseSpeed: 34, maxSpeed: 56, rampSeconds: 29 };
+const campaignStart = {
+  severity: 0.12, baseSpeed: 18, maxSpeed: 27, rampSeconds: 58,
+  obstacleFactor: 0.52, laneChangeChance: 0.33, birdStart: 200, birdGap: 100, stormStart: 14
+};
+
+// The old campaign scaled its first 15 levels between these two endpoints.
+const oldLevel14Progress = 13 / 14;
+const campaignPeak = {
+  severity: lerp(0.54, 1.28, oldLevel14Progress),
+  baseSpeed: lerp(23, 34, oldLevel14Progress),
+  maxSpeed: lerp(35, 56, oldLevel14Progress),
+  rampSeconds: lerp(50, 29, oldLevel14Progress),
+  obstacleFactor: lerp(0.90, 1.57, oldLevel14Progress),
+  laneChangeChance: lerp(0.51, 0.74, oldLevel14Progress),
+  birdStart: lerp(145, 96, oldLevel14Progress),
+  birdGap: lerp(83, 58, oldLevel14Progress),
+  stormStart: lerp(9, 4, oldLevel14Progress)
+};
 
 export function getLevel(number) {
-  const normal = DIFFICULTIES.normal;
-  const expert = DIFFICULTIES.expert;
-  const progress = Math.min((number - 1) / 14, 1);
-  const late = Math.max(0, (number - 15) / 5);
-  const totalProgress = (number - 1) / (LEVEL_COUNT - 1);
-  const profile = {
-    severity: lerp(normal.severity, expert.severity, progress) + 0.19 * late,
-    baseSpeed: lerp(firstLevelSpeed.baseSpeed, fifteenthLevelSpeed.baseSpeed, progress) + 5 * late,
-    maxSpeed: lerp(firstLevelSpeed.maxSpeed, fifteenthLevelSpeed.maxSpeed, progress) + 10 * late,
-    rampSeconds: lerp(firstLevelSpeed.rampSeconds, fifteenthLevelSpeed.rampSeconds, progress) - 5 * late,
-    obstacleFactor: lerp(normal.obstacleFactor, expert.obstacleFactor, progress) + 0.2 * late,
-    laneChangeChance: lerp(normal.laneChangeChance, expert.laneChangeChance, progress) + 0.07 * late,
-    birdStart: lerp(normal.birdStart, expert.birdStart, progress) - 12 * late,
-    birdGap: lerp(normal.birdGap, expert.birdGap, progress) - 10 * late,
-    stormStart: lerp(normal.stormStart, expert.stormStart, progress) - late,
-  };
+  const progress = (number - 1) / (LEVEL_COUNT - 1);
+  const difficulty = progress ** 1.25;
+  const profile = {};
+  for (const [key, start] of Object.entries(campaignStart)) {
+    profile[key] = lerp(start, campaignPeak[key], difficulty);
+  }
   const finish = levelDistance(profile, LEVEL_SECONDS);
+  const bigCoins = 10;
+  const smallCoins = 45 + Math.round(75 * progress);
   return {
     ...profile, number, name: '第 ' + number + ' 关',
     highClouds: number >= 2, birds: number >= 3, lightning: number >= 5,
-    fatalTallCloud: number >= 11,
-    coins: 100 + Math.round(200 * totalProgress),
-    bigCoins: 6 + Math.floor(8 * totalProgress),
-    highCoins: 9 + Math.round(9 * totalProgress),
+    fatalTallCloud: number >= 18,
+    coins: bigCoins * 5 + smallCoins,
+    bigCoins,
+    highCoins: 6 + Math.round(6 * progress),
     finish, clearStart: finish - ROW_GAP * 7
   };
 }

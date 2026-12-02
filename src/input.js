@@ -2,14 +2,14 @@ import { STATE } from './config.js';
 
 export function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
+  const { beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   window.addEventListener('keydown', (e) => {
     const code = e.code;
     const key = e.key.toLowerCase();
     const nativeButton = e.target instanceof HTMLButtonElement &&
       (code === 'Space' || code === 'Enter' || code === 'NumpadEnter');
-    if (nativeButton && (game.state !== STATE.PLAYING || e.target === dom.defenseBtn || e.target === dom.muteBtn)) return;
-    if (game.state === STATE.PLAYING && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS'].includes(code)) {
+    if (nativeButton && (game.state !== STATE.PLAYING || [dom.defenseBtn, dom.muteBtn, dom.bossAction].includes(e.target))) return;
+    if (game.state === STATE.PLAYING && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyF'].includes(code)) {
       e.preventDefault();
     }
     if (e.repeat) return;
@@ -56,6 +56,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
     else if (code === 'ArrowRight' || code === 'KeyD') changeLane(1);
     else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') tryJump();
     else if (code === 'ArrowDown' || code === 'KeyS' || key === 's') tryDefense();
+    else if (code === 'KeyF') tryBossAction();
     else if (code === 'KeyP' || code === 'Escape') pauseGame();
   });
 
@@ -100,7 +101,8 @@ export function bindInput(game, canvas, dom, audio, controls) {
     sound.init();
     beginRun();
   });
-  dom.levelStartBtn.addEventListener('click', beginRun);
+  dom.levelStartBtn.addEventListener('click', () => beginRun());
+  dom.replayRoute.addEventListener('click', () => beginRun(true));
   dom.menuBack.addEventListener('click', () => setMode('home'));
   dom.resumeBtn.addEventListener('click', () => { sound.init(); resumeGame(); });
   dom.menuFromPause.addEventListener('click', returnToMenu);
@@ -127,6 +129,10 @@ export function bindInput(game, canvas, dom, audio, controls) {
   });
   dom.muteBtn.addEventListener('click', toggleMute);
   dom.defenseBtn.addEventListener('click', tryDefense);
+  dom.bossAction.addEventListener('click', () => {
+    if (game.boss?.kind === 'missile') tryDefense();
+    else tryBossAction();
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && game.state === STATE.PLAYING) pauseGame();

@@ -23,6 +23,8 @@ export function createSession() {
     level: null,
     selectedLevel: 1,
     levelProgress: [],
+    bossCheckpoints: {},
+    boss: null,
     coinsCollected: 0,
     coinFlights: [],
     coinGain: 0,

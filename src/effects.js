@@ -73,7 +73,7 @@ export function createEffects(game, camera) {
     }
   }
 
-  function spawnDamageBurst(color = '#ffb28e') {
+  function spawnDamageBurst(color = '255,178,142') {
     const p = getPlayerScreen();
     for (let i = 0; i < 22; i++) {
       const a = rand(0, TAU);
@@ -409,8 +409,11 @@ export function createEffects(game, camera) {
         p.vy += 22 * dt;
         p.vx *= (1 - 0.8 * dt);
         p.rot += p.spin * dt;
+      } else if (p.type === 'debris') {
+        p.vy += 260 * dt;
+        p.rot += p.spin * dt;
       } else if (p.type === 'spark') {
-        p.vy += 9 * dt;
+        p.vy += 30 * dt;
       }
     }
     game.particles = game.particles.filter(p => p.life > 0);

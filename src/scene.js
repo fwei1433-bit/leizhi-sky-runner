@@ -1,3 +1,4 @@
+import { drawCrashPlume } from './crash-plume.js';
 import { createLandRenderer } from './land-renderer.js';
 import { drawFallbackLand } from './landscape.js';
 import { createGeography } from './geography.js';
@@ -10,10 +11,15 @@ import { TAU, clamp, lerp, rand, easeOutCubic, easeInOutCubic } from './math.js'
 import { drawHelicopter } from './helicopter.js';
 import { birdAt } from './track.js';
 import { fieldStatus } from './lightning.js';
+import { createBossScene, meleeWingPoint } from './boss-scene.js';
+import { createPanorama } from './panorama.js';
+import { drawPilotElbow } from './pilot-elbow.js';
 
 export function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
   const terrain = createLandRenderer(game, camera);
+  const drawBossBattle = createBossScene(game, ctx, camera);
+  const drawPanorama = createPanorama(game, ctx, project);
   const mistCanvas = document.createElement('canvas');
   const mistContext = mistCanvas.getContext('2d');
   const weatherColor = (clear, dark, alpha) => {
@@ -156,7 +162,8 @@ export function createScene(game, ctx, camera) {
     ground.addColorStop(1, weatherColor([110, 120, 89], [39, 28, 52]));
     ctx.fillStyle = ground;
     ctx.fillRect(-60, game.viewHorizon, game.W + 120, game.H + 120);
-    if (!terrain?.render(ctx)) drawFallbackLand(ctx, game, project);
+    const panorama = drawPanorama();
+    if (!terrain?.render(ctx, panorama)) drawFallbackLand(ctx, game, project, panorama);
     const climb = game.state === STATE.TAKEOFF ? game.intro.climb : game.state === STATE.READY ? 0 : 1;
     const cover = clamp(climb * 1.42, 0, 1);
     if (cover <= 0.01) return;
@@ -166,14 +173,16 @@ export function createScene(game, ctx, camera) {
     const opening = spotlight ? spotlight.halfWidth * 3.6 : game.H * (0.1 + descent * 0.3);
     paintMist(cover, clearing, opening, spotlight ? 0.79 : descent * 0.86);
 
-    // 地平线云海
+    // The painted skyline already includes its own distant clouds.
+    const horizonCloudAlpha = 1 - (panorama?.opacity ?? 0);
     for (const c of game.cloudBanks) {
+      if (horizonCloudAlpha <= 0) break;
       const x = c.x * game.W + Math.sin(game.worldTime * 0.12 + c.ph) * 5;
       const y = game.viewHorizon + (0.083 + c.y * 1.6) * game.H;
       const w = c.w * game.W;
       const h = c.h * game.H;
       ctx.save();
-      ctx.globalAlpha = c.a * cover * 0.36;
+      ctx.globalAlpha = c.a * cover * 0.36 * horizonCloudAlpha;
       const cg = ctx.createLinearGradient(0, y - h, 0, y + h * 2);
       cg.addColorStop(0, weatherColor([255,255,255], [136,118,161]));
       cg.addColorStop(0.5, weatherColor([235,251,255], [70,61,102]));
@@ -571,7 +580,11 @@ export function createScene(game, ctx, camera) {
     } else if (ry > 5) {
       ctx.fillStyle = 'rgba(255,250,208,.85)';
       ctx.beginPath();
-      ctx.arc(p.x - rx * 0.28, p.y - ry * 0.32, Math.max(0.6, ry * 0.09), 0, TAU);
+      for (let i=0;i<10;i++) {
+        const angle= -Math.PI/2 + i*Math.PI/5, radius=i%2 ? 0.22 : 0.48;
+        ctx.lineTo(p.x+Math.cos(angle)*rx*radius,p.y+Math.sin(angle)*ry*radius);
+      }
+      ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
@@ -639,6 +652,14 @@ export function createScene(game, ctx, camera) {
     ctx.translate(p.x, p.y);
     ctx.scale(s * pulse, s * pulse);
 
+    const enamel = ctx.createLinearGradient(-0.4,-0.5,0.3,0.45);
+    enamel.addColorStop(0,'rgba(245,255,255,.83)');
+    enamel.addColorStop(0.46,'rgba('+colors[0]+',.25)');
+    enamel.addColorStop(1,'rgba('+colors[1]+',.82)');
+    ctx.fillStyle = enamel; ctx.strokeStyle = 'rgba(250,255,255,.8)'; ctx.lineWidth=0.026;
+    ctx.beginPath(); ctx.ellipse(0,0,0.52,0.54,0,0,TAU); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth=0.032;
+    ctx.beginPath(); ctx.ellipse(0,-0.01,0.44,0.45,0,3.72,4.42); ctx.stroke();
     if (item.kind === 'magnet') {
       ctx.lineCap = 'round';
       ctx.strokeStyle = 'rgba(255,225,211,.25)';
@@ -1052,10 +1073,12 @@ export function createScene(game, ctx, camera) {
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.ellipse(0.32, -0.07, 0.15, 0.115, 0.2, 0, TAU);
+    ctx.ellipse(0.32, -0.075, 0.174, 0.154, 0.2, 0, TAU);
     ctx.fill();
     ctx.stroke();
 
+    ctx.fillStyle = '#f2af91';
+    ctx.beginPath(); ctx.ellipse(0.30,-0.008,0.057,0.024,-0.16,0,TAU); ctx.fill();
     // 橙色喙
     ctx.fillStyle = '#ffb45e';
     ctx.beginPath();
@@ -1078,11 +1101,11 @@ export function createScene(game, ctx, camera) {
     // 眼睛与高光
     ctx.fillStyle = '#0b151e';
     ctx.beginPath();
-    ctx.arc(0.36, -0.105, 0.034, 0, TAU);
+    ctx.arc(0.36, -0.105, 0.052, 0, TAU);
     ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.8)';
     ctx.beginPath();
-    ctx.arc(0.371, -0.116, 0.01, 0, TAU);
+    ctx.arc(0.371, -0.122, 0.016, 0, TAU);
     ctx.fill();
     ctx.restore();
   }
@@ -1268,14 +1291,26 @@ export function createScene(game, ctx, camera) {
     }
 
     const hitShake = game.player.hitKick * 5;
+    const tilt = game.player.bank + Math.sin(game.worldTime * 5.5) * 0.006;
+    const scaleUp = unit / 104;
     ctx.save();
     ctx.translate(p.x + rand(-hitShake, hitShake), p.y + bob + rand(-hitShake, hitShake));
-    ctx.rotate(game.player.bank + Math.sin(game.worldTime * 5.5) * 0.006);
-    const scaleUp = unit / 104;
+    ctx.rotate(tilt);
     const takeoff = game.state === STATE.TAKEOFF ? Math.sin(Math.PI * game.intro.climb) : 0;
     ctx.scale(scaleUp * (1 - 0.09 * takeoff), scaleUp * (1 + 0.21 * takeoff));
 
     drawAircraft(false);
+    const swing = game.boss?.elbow;
+    if (swing) {
+      let target;
+      if (!swing.scout && game.boss.time - swing.at < swing.duration) {
+        const wing = project(...meleeWingPoint(game.boss.kind, swing.targetX, swing.targetZ, swing.direction));
+        const dx = wing.x - p.x, dy = wing.y - p.y - bob;
+        const cosine = Math.cos(tilt), sine = Math.sin(tilt);
+        target = [(dx * cosine + dy * sine) / scaleUp, (dy * cosine - dx * sine) / scaleUp];
+      }
+      drawPilotElbow(ctx, game.boss, target);
+    }
     ctx.restore();
 
     // 磁铁：环绕飞机的吸附力场
@@ -1537,89 +1572,7 @@ export function createScene(game, ctx, camera) {
     ctx.fill();
     ctx.restore();
 
-    // 冲击闪光
-    const flashA = clamp(1 - age / 0.48, 0, 1);
-    if (flashA > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      const g = ctx.createRadialGradient(x, y, 0, x, y, game.H * 0.45);
-      g.addColorStop(0, 'rgba(255,253,229,' + (0.92 * flashA) + ')');
-      g.addColorStop(0.14, 'rgba(255,214,136,' + (0.72 * flashA) + ')');
-      g.addColorStop(0.42, 'rgba(255,111,63,' + (0.3 * flashA) + ')');
-      g.addColorStop(1, 'rgba(255,70,54,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, game.W, game.H);
-      ctx.restore();
-    }
-
-    if (age < 2.2) {
-      const grow = easeOutCubic(clamp(age / 0.42, 0, 1));
-      const fade = clamp(1 - age / 2.2, 0, 1);
-      const coreR = game.H * (0.025 + grow * (0.075 + Math.sin(age * 19) * 0.004));
-      const outerR = game.H * (0.07 + grow * 0.2);
-
-      // 上升浓烟柱，先画在后层
-      ctx.save();
-      ctx.globalCompositeOperation = 'source-over';
-      for (let i = 0; i < 7; i++) {
-        const rise = age * game.H * (0.055 + i * 0.018);
-        const sway = Math.sin(game.worldTime * 2.6 + i * 1.35) * game.H * 0.012;
-        const a = fade * (0.35 - i * 0.032) * clamp(age / 0.22, 0, 1);
-        const r = game.H * (0.028 + i * 0.016) * (0.7 + clamp(age / 1.8, 0, 1) * 0.9);
-        const sm = ctx.createRadialGradient(x + sway, y - rise, 0, x + sway, y - rise, r * 2.1);
-        sm.addColorStop(0, 'rgba(22,23,29,' + a + ')');
-        sm.addColorStop(0.6, 'rgba(28,27,33,' + a * 0.65 + ')');
-        sm.addColorStop(1, 'rgba(25,23,31,0)');
-        ctx.fillStyle = sm;
-        ctx.beginPath();
-        ctx.arc(x + sway, y - rise, r * 2.1, 0, TAU);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      // 外层火云
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const og = ctx.createRadialGradient(x, y, 0, x, y, outerR);
-      og.addColorStop(0, 'rgba(255,249,201,' + (0.95 * fade) + ')');
-      og.addColorStop(0.16, 'rgba(255,205,102,' + (0.88 * fade) + ')');
-      og.addColorStop(0.42, 'rgba(255,117,55,' + (0.5 * fade) + ')');
-      og.addColorStop(0.75, 'rgba(228,54,44,' + (0.18 * fade) + ')');
-      og.addColorStop(1, 'rgba(228,54,44,0)');
-      ctx.fillStyle = og;
-      ctx.beginPath();
-      ctx.arc(x, y, outerR, 0, TAU);
-      ctx.fill();
-
-      // 左右翻卷的火舌
-      for (let i = 0; i < 8; i++) {
-        const ang = i / 8 * TAU + Math.sin(age * 5 + i) * 0.14;
-        const rr = outerR * (0.33 + 0.2 * Math.sin(age * 8 + i * 1.8));
-        const lobeR = coreR * (0.7 + 0.22 * Math.sin(i * 2.7 + age * 13));
-        const lx = x + Math.cos(ang) * rr;
-        const ly = y + Math.sin(ang) * rr * 0.58 - age * game.H * 0.018;
-        const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, lobeR);
-        lg.addColorStop(0, 'rgba(255,218,124,' + (0.55 * fade) + ')');
-        lg.addColorStop(0.5, 'rgba(255,110,54,' + (0.32 * fade) + ')');
-        lg.addColorStop(1, 'rgba(255,74,48,0)');
-        ctx.fillStyle = lg;
-        ctx.beginPath();
-        ctx.arc(lx, ly, lobeR, 0, TAU);
-        ctx.fill();
-      }
-
-      // 白热核心
-      const cg = ctx.createRadialGradient(x, y, 0, x, y, coreR);
-      cg.addColorStop(0, 'rgba(255,255,243,' + (0.95 * fade) + ')');
-      cg.addColorStop(0.38, 'rgba(255,234,151,' + (0.78 * fade) + ')');
-      cg.addColorStop(0.78, 'rgba(255,165,76,' + (0.35 * fade) + ')');
-      cg.addColorStop(1, 'rgba(255,143,74,0)');
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.arc(x, y, coreR, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
+    if (game.crash.plume) drawCrashPlume(ctx, game.crash.plume, x, y);
   }
 
   function drawBirdWarning() {
@@ -1768,9 +1721,12 @@ export function createScene(game, ctx, camera) {
       drawParticles();
     } else {
       drawTrack();
-      drawFinishZone();
-      drawRowObjects();
-      drawBirdWarning();
+      if (game.boss) drawBossBattle();
+      else {
+        drawFinishZone();
+        drawRowObjects();
+        drawBirdWarning();
+      }
       if (game.state !== STATE.CRASHING) drawPlayer();
       drawCoinFlights();
       drawParticles();

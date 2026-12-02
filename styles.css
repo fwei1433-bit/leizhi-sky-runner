@@ -195,6 +195,12 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:4px}
 }
 .stat-card em{font-style:normal;font-size:10px;color:#77b2c5;margin-left:4px}
 .stat-card.best strong{font-size:17px;color:#b6d4df;padding-top:4px}
+.icon-btn{
+  align-self:center;display:grid;place-items:center;flex:none;
+  width:40px;height:40px;border:1px solid var(--line);border-radius:11px;
+  background:#132b43d9;color:#dffaff;cursor:pointer
+}
+.icon-btn svg{width:20px;height:20px}
 .coin-card{position:relative;z-index:1}
 .coin-card span{display:flex;align-items:center;justify-content:flex-end;gap:5px}
 .coin-card strong{color:#ffe29a;text-shadow:0 0 18px rgba(255,203,97,.28)}
@@ -550,6 +556,40 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"]):not(.hidden
 .brief-goal{margin:0 0 8px;font-size:16px;font-weight:850;color:#edf7f1}
 #levelBriefTip{margin:0 0 20px;min-height:45px;line-height:1.55;font-size:13px}
 .level-brief .primary-btn{width:100%;margin-top:auto}
+.level-brief .replay-route{margin-top:8px;align-self:flex-start}
+.level-markers button.boss-marker:not([aria-pressed="true"]){border-color:#ffbb78;background:#542f2b;color:#fff1d7}
+.boss-hud{
+  --boss-color:#ff648d;
+  position:fixed;z-index:5;top:17px;left:50%;transform:translateX(-50%);
+  width:min(368px,34vw);padding:10px 16px 9px;border-radius:15px;
+  border:1px solid #c6eef34d;background:#112639ec;color:#f2fbff;
+  box-shadow:0 8px 24px #07192945;pointer-events:none
+}
+.boss-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.boss-heading strong{font-size:clamp(15px,1.5vw,22px);letter-spacing:.08em}
+.boss-heading span{color:var(--boss-color);font-weight:800;font-variant-numeric:tabular-nums}
+.boss-meter{display:flex;gap:4px;height:7px;margin:7px 0 6px}
+.boss-meter span{flex:1;border-radius:5px;background:#071521;transition:background .24s ease}
+.boss-meter .filled{background:var(--boss-color)}
+.boss-hud p{font-size:13px;line-height:1.4;margin:0;color:#e5f5ff}
+.boss-charge{display:flex;align-items:center;gap:8px;margin-top:6px;color:#ffdba4;font-size:11px}
+.boss-charge progress{flex:1;min-width:0;height:5px;appearance:none;border:0;border-radius:5px;background:#071521}
+.boss-charge progress::-webkit-progress-bar{background:#071521;border-radius:5px}
+.boss-charge progress::-webkit-progress-value{background:#ffbc72;border-radius:5px}
+.boss-charge progress::-moz-progress-bar{background:#ffbc72;border-radius:5px}
+.boss-parts{display:inline-block;margin-top:5px;color:#92f9e5;font-size:13px;font-weight:800}
+.boss-action{
+  position:fixed;z-index:6;left:50%;bottom:38px;transform:translateX(-50%);
+  border:1px solid #d9fffb;border-radius:14px;background:#b2faed;color:#0b3146;
+  padding:10px 13px;font:800 17px system-ui,sans-serif;box-shadow:0 0 26px #7affdf82;cursor:pointer
+}
+.boss-action kbd{margin-left:9px;padding:3px 8px;border-radius:6px;background:#143b4f;color:#e8ffff}
+.boss-action[data-ready="false"]{background:#213f58;color:#e3f4fb;box-shadow:none}
+body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
+@media(max-width:720px){
+  .boss-hud{top:98px;width:min(360px,calc(100vw - 30px));padding:8px 12px}
+  .boss-action{bottom:86px}
+}
 .star-guide{margin:14px 0 0;color:#b5ced2;font-size:12px;line-height:1.6}
 .map-source{margin:12px 0 0;color:#afc5cb;font-size:10px;line-height:1.5}
 .map-source a{color:inherit}

@@ -64,7 +64,7 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
   ctx.lineTo(20, 49);
   ctx.stroke();
 
-  ctx.fillStyle = '#a13c2e';
+  ctx.fillStyle = '#e05a57';
   ctx.beginPath();
   ctx.moveTo(-2, 65);
   ctx.lineTo(5, 46);
@@ -98,10 +98,10 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
 
   // Fuselage and a wraparound windshield.
   const shell = ctx.createLinearGradient(-24, -30, 21, 32);
-  shell.addColorStop(0, '#f0ede1');
-  shell.addColorStop(0.29, '#d1d2c7');
-  shell.addColorStop(0.63, '#888e86');
-  shell.addColorStop(1, '#494f4d');
+  shell.addColorStop(0, '#fff4ce');
+  shell.addColorStop(0.29, '#ffdfaa');
+  shell.addColorStop(0.63, '#d89f7d');
+  shell.addColorStop(1, '#77506a');
   ctx.fillStyle = shell;
   ctx.strokeStyle = '#333936';
   ctx.lineWidth = 1.7;
@@ -116,7 +116,7 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
   ctx.stroke();
 
   // Painted rescue band follows the taper of the cabin.
-  ctx.fillStyle = '#9b3826';
+  ctx.fillStyle = '#ee6855';
   ctx.beginPath();
   ctx.moveTo(-22, 4);
   ctx.quadraticCurveTo(0, 10, 22, 4);
@@ -148,9 +148,9 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
   }
 
   const glass = ctx.createLinearGradient(-15, -32, 17, -5);
-  glass.addColorStop(0, '#b5cacf');
-  glass.addColorStop(0.43, '#526970');
-  glass.addColorStop(1, '#202a30');
+  glass.addColorStop(0, '#b0f4ef');
+  glass.addColorStop(0.43, '#4498ad');
+  glass.addColorStop(1, '#244660');
   ctx.fillStyle = glass;
   ctx.beginPath();
   ctx.moveTo(0, -34);
@@ -199,7 +199,21 @@ export function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing,
     ctx.fill();
     ctx.fillStyle = '#3a4354';
   }
-  ctx.fillStyle = '#e2ded0';
+  // The winged insignia curves across the rescue band on either side.
+  for (const side of [-1,1]) {
+    ctx.save();
+    ctx.scale(side,1);
+    ctx.strokeStyle = '#fff2c7';
+    ctx.lineWidth = 1.15;
+    for (let i=0;i<3;i++) {
+      ctx.beginPath();
+      ctx.moveTo(12+i*2,10-i*0.7);
+      ctx.quadraticCurveTo(14+i*2,9-i*0.7,15+i*2,6.8-i*0.45);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.fillStyle = '#fff4dc';
   ctx.font = 'bold 9px monospace';
   ctx.textAlign = 'center';
   ctx.fillText('05', 0, 28);
