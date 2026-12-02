@@ -46,7 +46,7 @@ function arm(ctx, side, flex, swing) {
 export function drawTelevision(ctx, boss, point, yaw = 0) {
   const scale = point.s * 0.19;
   const signal = boss.phase === 'tvSignal' || boss.phase === 'tvStun';
-  const snow = boss.phase === 'tvStatic' || boss.phase === 'vulnerable';
+  const snow = !signal && ['tvGears', 'tvStatic', 'vulnerable'].includes(boss.phase);
   const flex = boss.phase === 'arrival' ? 1.54 : 1.1;
   const move = Math.sin(boss.time * 4.5);
   const last = boss.tvGears.at(-1);
@@ -68,14 +68,27 @@ export function drawTelevision(ctx, boss, point, yaw = 0) {
   rect(ctx, -9, -9, 18, 17, '#27283b');
   rect(ctx, -8, -8, 16, 15, signal ? '#33234c' : '#192d37');
   const frame = Math.floor(boss.time * 13);
-  if (snow) {
-    for (let y = -7; y < 7; y++) for (let x = -7; x < 8; x++) {
-      if ((x * 53 ^ y * 39 ^ frame * 21) % 7 > 1) rect(ctx, x, y, 1, 1, frame % 2 ? '#f3efcf' : '#a4b7b5');
+  if (signal) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-8, -8, 16, 15);
+    ctx.clip();
+    rect(ctx, -8, -8, 16, 15, '#0b0b0d');
+    const spacing = 0.81;
+    const shift = (boss.time * 3.2) % spacing;
+    ctx.strokeStyle = '#f9f9ef';
+    ctx.lineWidth = 0.37;
+    ctx.beginPath();
+    for (let radius = shift; radius < 12; radius += spacing) {
+      ctx.moveTo(radius, -0.5);
+      ctx.arc(0, -0.5, radius, 0, TAU);
     }
-  } else if (signal) {
-    for (let y = -7; y < 7; y++) {
-      const x = Math.floor(4 * Math.sin(y * 0.81 + boss.time * 16));
-      rect(ctx, -5 + x, y, 9, 1, y % 2 ? '#74d5eb' : '#f1a5c0');
+    ctx.stroke();
+    ctx.restore();
+  } else if (snow) {
+    for (let y = -7; y < 7; y++) for (let x = -7; x < 8; x++) {
+      const noise = ((Math.imul(x, 251) ^ Math.imul(y, 661) ^ Math.imul(frame, 1231)) >>> 4) & 7;
+      rect(ctx, x, y, 1, 1, ['#191825', '#33323d', '#64646c', '#a5a5a5', '#eae9df'][Math.min(4, noise)]);
     }
   } else {
     pixels(ctx, grin, -7, -5, '#e8ec83');
@@ -96,12 +109,17 @@ export function drawTelevision(ctx, boss, point, yaw = 0) {
 export function drawTelevisionObjects(ctx, boss, project) {
   for (const part of boss.tvParts) {
     const p = project(LANE_CENTERS[part.lane], 0.73, part.z);
-    const r = p.s * 0.16;
+    const r = p.s * 0.69;
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.rotate(boss.time * 3 + part.seed);
-    rect(ctx, -r, -r, r * 2, r * 2, '#f8cf79');
-    rect(ctx, -r * 0.42, -r * 0.42, r * 0.84, r * 0.84, '#9d674e');
+    ctx.rotate(boss.time * 4 + part.seed * TAU);
+    rect(ctx, -r, -r * 0.54, r * 2, r * 1.08, ink);
+    rect(ctx, -r * 0.9, -r * 0.43, r * 1.80, r * 0.84, '#a08472');
+    rect(ctx, -r * 0.57, -r * 0.3, r * 1.15, r * 0.6, '#686570');
+    for (const side of [-1, 1]) {
+      rect(ctx, side * r * 0.75 - r * 0.09, -r * 0.24, r * 0.18, r * 0.49, '#e3d3a8');
+      rect(ctx, side * r * 0.32 - r * 0.14, -r * 0.12, r * 0.28, r * 0.27, ink);
+    }
     ctx.restore();
   }
   for (const gear of boss.tvGears) {

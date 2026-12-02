@@ -846,7 +846,6 @@ function updateBossFight(dt) {
     case 'tvThrow':
       sound.tone(240, 0.19, 'triangle', 0.1, -108);
       break;
-    case 'tvPart': sound.coin(); break;
     case 'kingCue':
       if (boss.kingAttack.kind === 'flock') {
         sound.tone(615, 0.66, 'triangle', 0.13, -390);

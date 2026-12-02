@@ -1,4 +1,4 @@
-import { advanceTelevision, startTelevision } from './television.js';
+import { advanceTelevision, advanceTelevisionParts, startTelevision } from './television.js';
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, damp, easeInOutCubic, lerp } from './math.js';
 import { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, releaseKingCloudPatch, kingAttackDuration, advanceKingAttack } from './bird-king.js';
@@ -439,6 +439,10 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
     return advanceTelevision(boss, dt, player, previousX, forwardSpeed ?? 30, phase, finishAssault);
   }
 
+  const televisionPart = boss.kind === 'television' && boss.phase !== 'victory'
+    ? advanceTelevisionParts(boss, dt, player, previousX, forwardSpeed ?? 30) : null;
+  if (boss.kind === 'television') boss.tvPreviousY = player.y ?? 0;
+
   switch (boss.phase) {
     case 'kingWindup': {
       if (!elapsed) return null;
@@ -477,7 +481,7 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
       if (boss.kind === 'missile') return finishMissileAssault(boss);
       return finishAssault(boss);
     case 'arrival':
-      if (!elapsed) return null;
+      if (!elapsed) return televisionPart;
       return startRound(boss, player);
     case 'warning':
       if (!elapsed) return null;
@@ -502,10 +506,10 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
     case 'salvoEnd':
       if (!elapsed) return null;
       return boss.reflectedHit ? hitBoss(boss) : startRound(boss, player);
-    case 'vulnerable': return advanceWeakFlight(boss, dt, player, forwardSpeed);
+    case 'vulnerable': return advanceWeakFlight(boss, dt, player, forwardSpeed) ?? televisionPart;
     case 'breakaway':
       boss.z = lerp(boss.fromZ, FAR_Z, 1 - (1 - clamp(boss.age / boss.duration, 0, 1)) ** 3);
-      if (!elapsed) return null;
+      if (!elapsed) return televisionPart;
       return startRound(boss, player);
     case 'retreat':
       boss.z = lerp(boss.fromZ, 34, easing);

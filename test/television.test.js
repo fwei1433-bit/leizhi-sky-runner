@@ -38,3 +38,20 @@ test('two successful mash escapes open a side-by-side elbow; timing out does not
   for (let i = 0; i < 250 && !bossCanMelee(boss, player); i++) advanceBoss(boss, 1 / 60, player, 32);
   assert.equal(bossAction(boss, player), 'elbow');
 });
+
+test('parts spawn in groups of one to three distinct lanes and hurt on contact', () => {
+  for (const [roll, count] of [[0.1, 1], [0.45, 2], [0.9, 3]]) {
+    const boss = createBoss(10, () => roll);
+    boss.tvPartTimer = 0;
+    const player = { x: 0, y: 0 };
+    advanceBoss(boss, 0.01, player, 30);
+    assert.equal(boss.tvParts.length, count);
+    assert.equal(new Set(boss.tvParts.map(part => part.lane)).size, count);
+  }
+  for (const phase of ['tvGears', 'tvStun']) {
+    const boss = createBoss(10, () => 0.1);
+    Object.assign(boss, { phase, age: 0, duration: 2, tvParts: [{ lane: 2, z: 0.13 }] });
+    assert.equal(advanceBoss(boss, 0.02, { x: 0, y: 0 }, 30), 'tvPartCollision');
+    assert.equal(boss.parts, 0);
+  }
+});

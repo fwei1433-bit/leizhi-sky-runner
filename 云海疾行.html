@@ -1196,8 +1196,8 @@ return { TAU, clamp, lerp, damp, rand, pick, easeOutCubic, easeInCubic, easeInOu
 })();
 
 modules["television.js"] = (() => {
-const { LANE_CENTERS, LANE_WIDTH } = modules["config.js"];
-const { clamp, lerp } = modules["math.js"];
+const { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, LOW_CLEAR_HEIGHT } = modules["config.js"];
+const { lerp } = modules["math.js"];
 
 function televisionTap(boss) {
   if (boss?.phase !== 'tvStun' || boss.age >= boss.duration) return false;
@@ -1215,33 +1215,47 @@ function startTelevision(boss, phase) {
   return 'tvGearCue';
 }
 
-function advanceTelevision(boss, dt, player, previousX, speed, phase, finish) {
-  const priorY = boss.tvPreviousY ?? player.y ?? 0;
-  boss.tvPreviousY = player.y ?? 0;
+function advanceTelevisionParts(boss, dt, player, previousX, speed) {
   let event = null;
   const stunned = boss.phase === 'tvStun';
   boss.tvPartTimer -= dt;
   while (boss.tvPartTimer <= 0) {
-    boss.tvPartTimer += 1.17;
-    boss.tvParts.push({ lane: Math.floor(boss.random() * 5), z: 33, seed: boss.random() });
+    boss.tvPartTimer += 0.55 - (boss.maxHp - boss.hp) * 0.045;
+    const lanes = LANE_CENTERS.map((_, lane) => lane);
+    const count = 1 + Math.floor(boss.random() * 3);
+    for (let i = 0; i < count; i++) {
+      const [lane] = lanes.splice(Math.floor(boss.random() * lanes.length), 1);
+      boss.tvParts.push({ lane, z: 34, seed: boss.random() });
+    }
   }
   for (const part of boss.tvParts) {
     const before = part.z;
     part.z -= speed * dt * (stunned ? 0.44 : 1);
-    if (before > 0 && part.z <= 0 && Math.abs(player.x - LANE_CENTERS[part.lane]) < 1.05) {
-      part.collected = true;
-      boss.parts++;
-      event = 'tvPart';
+    if (before <= 0 || part.z > 0) continue;
+    const t = before / (before - part.z);
+    if (Math.abs(lerp(previousX, player.x, t) - LANE_CENTERS[part.lane]) < LANE_WIDTH * 0.43 &&
+        lerp(boss.tvPreviousY ?? player.y ?? 0, player.y ?? 0, t) < LOW_CLEAR_HEIGHT) {
+      part.hit = true;
+      event = 'tvPartCollision';
     }
   }
-  boss.tvParts = boss.tvParts.filter(part => !part.collected && part.z > -4);
+  boss.tvParts = boss.tvParts.filter(part => !part.hit && part.z > -4);
+  return event;
+}
+
+function advanceTelevision(boss, dt, player, previousX, speed, phase, finish) {
+  const priorY = boss.tvPreviousY ?? player.y ?? 0;
+  const event = advanceTelevisionParts(boss, dt, player, previousX, speed);
+  boss.tvPreviousY = player.y ?? 0;
+  const stunned = boss.phase === 'tvStun';
+  let result = event;
   for (const gear of boss.tvGears) {
     const { z } = gear;
     gear.z -= gear.speed * dt;
     if (z > 0 && gear.z <= 0) {
       const t = z / (z - gear.z);
       if (Math.abs(lerp(previousX, player.x, t) - LANE_CENTERS[gear.lane]) < LANE_WIDTH * 0.43 &&
-          lerp(priorY, player.y ?? 0, t) < 1.25) event = 'gearCollision';
+          lerp(priorY, player.y ?? 0, t) < 1.25) result = 'gearCollision';
     }
   }
   boss.tvGears = boss.tvGears.filter(gear => gear.z > -6);
@@ -1249,21 +1263,21 @@ function advanceTelevision(boss, dt, player, previousX, speed, phase, finish) {
   if (boss.phase === 'tvGears') {
     const cadence = 0.78 - (boss.maxHp - boss.hp) * 0.07;
     if (boss.tvSpawns < 5 && boss.age >= 0.45 + boss.tvSpawns * cadence) {
-      const lane = Math.floor(boss.random() * 5);
+      const lane = Math.floor(boss.random() * LANE_COUNT);
       boss.tvGears.push({ lane, z: boss.z - 2, speed: speed * 1.46, seed: boss.random(), thrownAt: boss.time });
       boss.tvSpawns++;
-      if (!event) event = 'tvThrow';
+      if (!result) result = 'tvThrow';
     }
     if (boss.age >= boss.duration && !boss.tvGears.length) {
       phase(boss, 'tvSignal', 0.95);
-      return event ?? 'tvSignal';
+      return result ?? 'tvSignal';
     }
   } else if (boss.phase === 'tvSignal' && boss.age >= boss.duration) {
     boss.tvTaps = 0;
     boss.tvCleared = false;
     boss.tvRequired = 8 + (boss.maxHp - boss.hp);
     phase(boss, 'tvStun', 2.7);
-    return event ?? 'tvStun';
+    return result ?? 'tvStun';
   } else if (stunned && boss.age >= boss.duration) {
     if (boss.tvEscapes >= 2) {
       boss.tvEscapes = 0;
@@ -1275,9 +1289,9 @@ function advanceTelevision(boss, dt, player, previousX, speed, phase, finish) {
   } else if (boss.phase === 'tvStatic' && boss.age >= boss.duration) {
     return finish(boss);
   }
-  return event;
+  return result;
 }
-return { televisionTap, startTelevision, advanceTelevision };
+return { televisionTap, startTelevision, advanceTelevisionParts, advanceTelevision };
 })();
 
 modules["crash-plume.js"] = (() => {
@@ -2229,7 +2243,7 @@ return { SPECIALS, makeSpecial, setSpecialBeat, LOW_SPECIAL_CLEARANCE, HIGH_SPEC
 })();
 
 modules["bosses.js"] = (() => {
-const { advanceTelevision, startTelevision } = modules["television.js"];
+const { advanceTelevision, advanceTelevisionParts, startTelevision } = modules["television.js"];
 const { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } = modules["config.js"];
 const { clamp, damp, easeInOutCubic, lerp } = modules["math.js"];
 const { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, releaseKingCloudPatch, kingAttackDuration, advanceKingAttack } = modules["bird-king.js"];
@@ -2670,6 +2684,10 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
     return advanceTelevision(boss, dt, player, previousX, forwardSpeed ?? 30, phase, finishAssault);
   }
 
+  const televisionPart = boss.kind === 'television' && boss.phase !== 'victory'
+    ? advanceTelevisionParts(boss, dt, player, previousX, forwardSpeed ?? 30) : null;
+  if (boss.kind === 'television') boss.tvPreviousY = player.y ?? 0;
+
   switch (boss.phase) {
     case 'kingWindup': {
       if (!elapsed) return null;
@@ -2708,7 +2726,7 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
       if (boss.kind === 'missile') return finishMissileAssault(boss);
       return finishAssault(boss);
     case 'arrival':
-      if (!elapsed) return null;
+      if (!elapsed) return televisionPart;
       return startRound(boss, player);
     case 'warning':
       if (!elapsed) return null;
@@ -2733,10 +2751,10 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
     case 'salvoEnd':
       if (!elapsed) return null;
       return boss.reflectedHit ? hitBoss(boss) : startRound(boss, player);
-    case 'vulnerable': return advanceWeakFlight(boss, dt, player, forwardSpeed);
+    case 'vulnerable': return advanceWeakFlight(boss, dt, player, forwardSpeed) ?? televisionPart;
     case 'breakaway':
       boss.z = lerp(boss.fromZ, FAR_Z, 1 - (1 - clamp(boss.age / boss.duration, 0, 1)) ** 3);
-      if (!elapsed) return null;
+      if (!elapsed) return televisionPart;
       return startRound(boss, player);
     case 'retreat':
       boss.z = lerp(boss.fromZ, 34, easing);
@@ -3587,6 +3605,7 @@ return { createAudio };
 modules["battle-sound.js"] = (() => {
 // Pitch sweep, noise colour and tail define each impact. All voices use the effects bus.
 const hits = {
+  tvPartCollision: ['撞上飞散的电视零件','triangle',340,-260,0.19,'bandpass',1550],
   gearCollision: ['被飞旋齿轮击中','triangle',195,-125,0.24,'bandpass',830],
   tvStunCollision: ['未能挣脱电视电波','square',330,-225,0.32,'highpass',1790],
   laserCollision: ['激光灼伤','sawtooth',1240,-1040,0.27,'highpass',3200],
@@ -5482,7 +5501,7 @@ function arm(ctx, side, flex, swing) {
 function drawTelevision(ctx, boss, point, yaw = 0) {
   const scale = point.s * 0.19;
   const signal = boss.phase === 'tvSignal' || boss.phase === 'tvStun';
-  const snow = boss.phase === 'tvStatic' || boss.phase === 'vulnerable';
+  const snow = !signal && ['tvGears', 'tvStatic', 'vulnerable'].includes(boss.phase);
   const flex = boss.phase === 'arrival' ? 1.54 : 1.1;
   const move = Math.sin(boss.time * 4.5);
   const last = boss.tvGears.at(-1);
@@ -5504,14 +5523,27 @@ function drawTelevision(ctx, boss, point, yaw = 0) {
   rect(ctx, -9, -9, 18, 17, '#27283b');
   rect(ctx, -8, -8, 16, 15, signal ? '#33234c' : '#192d37');
   const frame = Math.floor(boss.time * 13);
-  if (snow) {
-    for (let y = -7; y < 7; y++) for (let x = -7; x < 8; x++) {
-      if ((x * 53 ^ y * 39 ^ frame * 21) % 7 > 1) rect(ctx, x, y, 1, 1, frame % 2 ? '#f3efcf' : '#a4b7b5');
+  if (signal) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-8, -8, 16, 15);
+    ctx.clip();
+    rect(ctx, -8, -8, 16, 15, '#0b0b0d');
+    const spacing = 0.81;
+    const shift = (boss.time * 3.2) % spacing;
+    ctx.strokeStyle = '#f9f9ef';
+    ctx.lineWidth = 0.37;
+    ctx.beginPath();
+    for (let radius = shift; radius < 12; radius += spacing) {
+      ctx.moveTo(radius, -0.5);
+      ctx.arc(0, -0.5, radius, 0, TAU);
     }
-  } else if (signal) {
-    for (let y = -7; y < 7; y++) {
-      const x = Math.floor(4 * Math.sin(y * 0.81 + boss.time * 16));
-      rect(ctx, -5 + x, y, 9, 1, y % 2 ? '#74d5eb' : '#f1a5c0');
+    ctx.stroke();
+    ctx.restore();
+  } else if (snow) {
+    for (let y = -7; y < 7; y++) for (let x = -7; x < 8; x++) {
+      const noise = ((Math.imul(x, 251) ^ Math.imul(y, 661) ^ Math.imul(frame, 1231)) >>> 4) & 7;
+      rect(ctx, x, y, 1, 1, ['#191825', '#33323d', '#64646c', '#a5a5a5', '#eae9df'][Math.min(4, noise)]);
     }
   } else {
     pixels(ctx, grin, -7, -5, '#e8ec83');
@@ -5532,12 +5564,17 @@ function drawTelevision(ctx, boss, point, yaw = 0) {
 function drawTelevisionObjects(ctx, boss, project) {
   for (const part of boss.tvParts) {
     const p = project(LANE_CENTERS[part.lane], 0.73, part.z);
-    const r = p.s * 0.16;
+    const r = p.s * 0.69;
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.rotate(boss.time * 3 + part.seed);
-    rect(ctx, -r, -r, r * 2, r * 2, '#f8cf79');
-    rect(ctx, -r * 0.42, -r * 0.42, r * 0.84, r * 0.84, '#9d674e');
+    ctx.rotate(boss.time * 4 + part.seed * TAU);
+    rect(ctx, -r, -r * 0.54, r * 2, r * 1.08, ink);
+    rect(ctx, -r * 0.9, -r * 0.43, r * 1.80, r * 0.84, '#a08472');
+    rect(ctx, -r * 0.57, -r * 0.3, r * 1.15, r * 0.6, '#686570');
+    for (const side of [-1, 1]) {
+      rect(ctx, side * r * 0.75 - r * 0.09, -r * 0.24, r * 0.18, r * 0.49, '#e3d3a8');
+      rect(ctx, side * r * 0.32 - r * 0.14, -r * 0.12, r * 0.28, r * 0.27, ink);
+    }
     ctx.restore();
   }
   for (const gear of boss.tvGears) {
@@ -10738,7 +10775,6 @@ function updateBossFight(dt) {
     case 'tvThrow':
       sound.tone(240, 0.19, 'triangle', 0.1, -108);
       break;
-    case 'tvPart': sound.coin(); break;
     case 'kingCue':
       if (boss.kingAttack.kind === 'flock') {
         sound.tone(615, 0.66, 'triangle', 0.13, -390);

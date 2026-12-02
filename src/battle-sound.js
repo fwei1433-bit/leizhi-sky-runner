@@ -1,5 +1,6 @@
 // Pitch sweep, noise colour and tail define each impact. All voices use the effects bus.
 const hits = {
+  tvPartCollision: ['撞上飞散的电视零件','triangle',340,-260,0.19,'bandpass',1550],
   gearCollision: ['被飞旋齿轮击中','triangle',195,-125,0.24,'bandpass',830],
   tvStunCollision: ['未能挣脱电视电波','square',330,-225,0.32,'highpass',1790],
   laserCollision: ['激光灼伤','sawtooth',1240,-1040,0.27,'highpass',3200],
