@@ -1,10 +1,10 @@
 import { LANE_CENTERS, LANE_WIDTH } from './config.js';
-import { bossCanElbowScout, carrierCanLaunch, laneAt, PARRY_WINDOW, PERFECT_PARRY_WINDOW } from './bosses.js';
+import { carrierCanLaunch, PARRY_WINDOW, PERFECT_PARRY_WINDOW } from './bosses.js';
 import { bossTelegraph, cueProgress, telegraphResponse } from './boss-telegraph.js';
 import { TAU, clamp } from './math.js';
 
 const INK = '#102138';
-const SAFE = '#91ffeb';
+const PARRY = '#91dbff';
 const PLASMA = '#fff9f2';
 const WALL = 'rgba(10,20,37,.88)';
 
@@ -120,48 +120,40 @@ export function createBossCues(game, ctx, camera) {
     }
   }
 
-  function chargeLaser(x, cue, power) {
-    const z = 3.4;
-    const p = project(x, 0.72, z);
-    const radius = Math.max(4, p.s * (0.11 + 0.17 * power));
-    const outer = p.s * (0.91 - power * 0.52);
-    const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 2.6);
-    glow.addColorStop(0, '#fff5fa');
-    glow.addColorStop(0.35, cue.color);
-    glow.addColorStop(1, cue.color + '00');
-    ctx.fillStyle = glow;
-    ctx.fillRect(p.x - radius * 3, p.y - radius * 3, radius * 6, radius * 6);
-    const ring = ellipseAt(x, 0.05, z, 0.63, 0.7);
-    illuminated([...ring, ring[0]], cue.color, power > 0.78 ? PLASMA : cue.color, 1.3);
-    for (let i = 0; i < 20; i++) {
-      const flow = (game.worldTime * (1.18 + power * 2.2) + i * 0.618) % 1;
-      const angle = i * 2.399 + game.worldTime * 1.6 + power * 2.1;
-      const distance = radius * 0.42 + outer * (1 - flow) ** 1.25;
-      const dx = Math.cos(angle), dy = Math.sin(angle) * 0.79;
-      const tail = distance + 3 + power * 7;
-      line([{ x: p.x + dx * tail, y: p.y + dy * tail },
-        { x: p.x + dx * distance, y: p.y + dy * distance }], i % 3 ? cue.color + 'b8' : PLASMA,
-      1 + power * 0.75);
+  function paintLaserLane(x, power) {
+    const edge = LANE_WIDTH * 0.48;
+    const near = -4.6;
+    const far = 28;
+    const nearLeft = project(x - edge, 0.04, near), nearRight = project(x + edge, 0.04, near);
+    const farLeft = project(x - edge, 0.04, far), farRight = project(x + edge, 0.04, far);
+    const fill = ctx.createLinearGradient(0, farLeft.y, 0, nearLeft.y);
+    fill.addColorStop(0, 'rgba(190,11,38,.18)');
+    fill.addColorStop(0.5, 'rgba(223,22,47,' + (0.24 + power * 0.19) + ')');
+    fill.addColorStop(1, 'rgba(171,8,32,' + (0.48 + power * 0.17) + ')');
+    polygon([farLeft, farRight, nearRight, nearLeft]);
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    for (const [a, b] of [[farLeft, nearLeft], [farRight, nearRight]]) {
+      line([a, b], '#83132ac4', 3.8);
+      line([a, b], '#ff8b8e', 1.45);
+    }
+
+    // A short cross-hatched collar sits at the actual player crossing plane.
+    for (let i = 0; i < 6; i++) {
+      const x0 = x - edge + i * (edge / 3);
+      const x1 = x0 + edge * 0.18;
+      polygon([project(x0, 0.05, -0.65), project(x1, 0.05, -0.65),
+        project(x1 + edge * 0.14, 0.05, 0.16), project(x0 + edge * 0.14, 0.05, 0.16)]);
+      ctx.fillStyle = '#ffe1cda6';
+      ctx.fill();
     }
   }
 
-  function drawFormation(boss) {
-    const far = Math.max(0.25, boss.z - 0.25);
-    for (const lane of [boss.weakLane - 1, boss.weakLane + 1]) {
-      const x = LANE_CENTERS[lane];
-      if (x === undefined) continue;
-      const rim = ellipseAt(x, 0.14, far, 0.7, 0.86);
-      ctx.setLineDash([5, 5]);
-      illuminated([...rim, rim[0]], SAFE, SAFE, 1.7);
-      ctx.setLineDash([]);
-    }
-  }
-
-  function world(boss, cue) {
+  function world(cue) {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    if (boss.phase === 'vulnerable' && !boss.elbow?.pending) drawFormation(boss);
     if (cue?.lanes) {
       const power = cueProgress(cue);
       const depth = cue.active ? 0 : 24 * (1 - power) ** 1.18;
@@ -171,7 +163,7 @@ export function createBossCues(game, ctx, camera) {
         const x = LANE_CENTERS[lane];
         switch (cue.symbol) {
           case 'laser':
-            if (!cue.active) chargeLaser(x, cue, power);
+            if (!cue.active) paintLaserLane(x, power);
             break;
           case 'wings':
             drawLightGate(x, depth, cue, power);
@@ -208,12 +200,11 @@ export function createBossCues(game, ctx, camera) {
     }
   }
 
-  function icon(kind, x, y, size, color, direction = 1) {
+  function icon(kind, x, y, size, color) {
     ctx.save();
     ctx.translate(x, y);
-    if (kind === 'side') ctx.rotate(direction * Math.PI / 2);
     if (kind === 'stayLow') ctx.rotate(Math.PI);
-    if (kind === 'jump' || kind === 'stayLow' || kind === 'side') {
+    if (kind === 'jump' || kind === 'stayLow') {
       const count = kind === 'stayLow' ? 1 : 2;
       for (let i = 0; i < count; i++) {
         const offset = count === 1 ? 1 : (i - 0.25) * size * 0.42;
@@ -244,11 +235,11 @@ export function createBossCues(game, ctx, camera) {
     ctx.restore();
   }
 
-  function badge(kind, x, y, color, { direction, key, ready = true } = {}) {
+  function badge(kind, x, y, color, { key, ready = true } = {}) {
     const width = key ? (key.length > 1 ? 83 : 62) : 38;
     const bx = clamp(x, width / 2 + 8, game.W - width / 2 - 8) - width / 2;
     rounded(bx, y - 17, width, 34, 9, ready ? WALL : '#152641bd', color, ready ? 1.8 : 1.1);
-    icon(kind, bx + 19, y, 18, color, direction);
+    icon(kind, bx + 19, y, 18, color);
     if (key) {
       ctx.fillStyle = PLASMA;
       ctx.font = '700 12px system-ui';
@@ -260,7 +251,7 @@ export function createBossCues(game, ctx, camera) {
 
   function drawParry(cue, player) {
     const r = clamp(player.s * 0.83, 30, 61);
-    const color = cue.perfect ? '#ffe28b' : cue.ready ? SAFE : cue.early ? '#ff806f' : '#ffc67e';
+    const color = cue.perfect ? '#ffe28b' : cue.ready ? PARRY : cue.early ? '#ff806f' : '#ffc67e';
     const start = -Math.PI / 2;
     function arc(from, to, tint, width) {
       if (from >= to) return;
@@ -289,36 +280,17 @@ export function createBossCues(game, ctx, camera) {
       drawParry(cue, player);
     } else if (cue?.lanes) {
       const response = telegraphResponse(cue, game.player);
-      if (response) {
+      if (response && response.kind !== 'side') {
         const x = clamp(player.x, 32, game.W - 32);
         const y = player.y - clamp(player.s * 1.09, 43, 76);
         const ready = response.ready ?? true;
-        const color = response.kind === 'jump' && !ready ? '#d5e0ea' : SAFE;
-        if (response.kind === 'side') {
-          const target = project(LANE_CENTERS[response.lane], 0.1, 0.15);
-          const rim = ellipseAt(LANE_CENTERS[response.lane], 0.1, 0.15, 0.64, 0.72);
-          illuminated([...rim, rim[0]], SAFE, SAFE, 1.9);
-          icon('side', target.x, target.y - 12, 19, PLASMA, response.direction);
-          const near = clamp(player.x + response.direction * clamp(player.s * 0.92, 34, 56), 18, game.W - 18);
-          badge('side', near, player.y - 7, SAFE, { direction: response.direction });
-        } else badge(response.kind, x, y, color, {
-          direction: response.direction, ready, key: response.kind === 'jump' ? '↑' : undefined
+        badge(response.kind, x, y, ready ? '#ffe0a4' : '#d5e0ea', {
+          ready, key: response.kind === 'jump' ? '↑' : undefined
         });
       }
     } else if (carrierCanLaunch(boss)) {
       const target = project(boss.x, 1.1, boss.z);
-      badge('launch', target.x, target.y - 42, SAFE, { key: 'F' });
-    }
-
-    if (boss.phase === 'patrol') {
-      for (const scout of boss.scouts) {
-        if (Math.abs(scout.lane - laneAt(game.player.x)) !== 1 || scout.z > 13 || scout.z < -2.8) continue;
-        const ready = bossCanElbowScout(scout);
-        const target = project(LANE_CENTERS[scout.lane], 0.82, scout.z);
-        badge('side', target.x, target.y - 31, ready ? SAFE : '#adbacd', {
-          direction: Math.sign(scout.lane - laneAt(game.player.x)), ready
-        });
-      }
+      badge('launch', target.x, target.y - 42, '#ffe0a4', { key: 'F' });
     }
     ctx.restore();
   }
