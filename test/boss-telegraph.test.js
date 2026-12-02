@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advanceBoss, createBoss } from '../src/bosses.js';
+import { advanceBoss, chooseLaserLanes, createBoss, LASER_FLASH_TIME, laserCadence } from '../src/bosses.js';
 import { bossTelegraph, cueProgress, telegraphResponse } from '../src/boss-telegraph.js';
 import { LANE_CENTERS } from '../src/config.js';
 
@@ -70,4 +70,39 @@ test('ram and deck cannon cues remain aligned with the instant damage starts', (
   assert.equal(bossTelegraph(carrier).active, false);
   assert.equal(advanceBoss(carrier, 0.04, player, 25), 'carrierCollision');
   assert.equal(bossTelegraph(carrier).resolved, true);
+});
+
+test('late laser sequences vary while keeping a neighboring gap from every previous safe lane', () => {
+  let seed = 98;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  let previous = [];
+  const patterns = new Set();
+  for (let i = 0; i < 120; i++) {
+    const next = chooseLaserLanes(previous, i, random);
+    assert.ok(next.length >= 1 && next.length <= 3);
+    for (let lane = 0; lane < LANE_CENTERS.length; lane++) {
+      if (previous.includes(lane)) continue;
+      assert.ok(LANE_CENTERS.some((_, gap) => Math.abs(gap - lane) <= 1 && !next.includes(gap)));
+    }
+    if (i > 12) patterns.add(next.join(','));
+    previous = next;
+  }
+  assert.ok(patterns.size > 12);
+  assert.equal(laserCadence(0), 2);
+  assert.equal(laserCadence(23), 0.5);
+  assert.ok(laserCadence(12) < laserCadence(6));
+});
+
+test('laser fire samples the lanes once and keeps the original three possible body positions', () => {
+  const boss = createBoss(5, () => 0.8);
+  const player = { x: LANE_CENTERS[1], y: 0 };
+  advanceBoss(boss, boss.duration, player, 25);
+  assert.equal(boss.duration + LASER_FLASH_TIME, 2);
+  assert.equal(advanceBoss(boss, boss.duration - 0.001, player, 25), null);
+  assert.equal(advanceBoss(boss, 0.002, player, 25), 'fire');
+  assert.equal(boss.duration, LASER_FLASH_TIME);
+  assert.ok(LANE_CENTERS.slice(1, 4).includes(boss.x));
+  player.x = LANE_CENTERS[0];
+  assert.equal(advanceBoss(boss, 0.04, player, 25), null);
+  assert.equal(boss.hitPlayer, false, 'entering a lane after the instantaneous pulse does not cause a hit');
 });

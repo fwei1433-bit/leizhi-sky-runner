@@ -1875,8 +1875,6 @@ return { coinPickupFraction };
 modules["boss-specials.js"] = (() => {
 const ALL = [0, 1, 2, 3, 4];
 const SPECIALS = {
-  iris: { name: '折射光闸', color: '#ff80c6', beats: 3, lead: 0.92, shape: 'gate', hint: '跟随亮起的缺口变道' },
-  lattice: { name: '双层光栅', color: '#ffbbda', beats: 2, lead: 1.12, shape: 'ring', hint: '先跳过低束，再降到高束下方' },
   boomerang: { name: '回旋飞弹', color: '#ff9467', beats: 2, lead: 0.91, shape: 'arc', hint: '避开去程，再避开折返线' },
   mines: { name: '磁吸雷阵', color: '#f6bd5e', beats: 2, lead: 1.08, shape: 'mine', hint: '雷区会扩大，变道或飞跃' },
   pincer: { name: '钳翼合围', color: '#ff8d6c', beats: 2, lead: 1.07, shape: 'wings', hint: '先入中央缺口，再从两侧突围' },
@@ -1885,7 +1883,7 @@ const SPECIALS = {
   flak: { name: '高低空爆', color: '#ceb2ff', beats: 2, lead: 1.06, shape: 'burst', hint: '高空爆破时压低，低空爆破时飞跃' }
 };
 
-const orders = { laser: ['iris', 'lattice'], missile: ['boomerang', 'mines'], ram: ['pincer', 'wake'], carrier: ['intercept', 'flak'] };
+const orders = { missile: ['boomerang', 'mines'], ram: ['pincer', 'wake'], carrier: ['intercept', 'flak'] };
 function makeSpecial(kind, sequence, lane) {
   const key = orders[kind][sequence % 2];
   return { key, origin: lane, direction: lane <= 2 ? 1 : -1, beat: 0 };
@@ -1895,8 +1893,6 @@ function setSpecialBeat(special, lane) {
   const { key, origin, beat, direction } = special;
   special.height = 'any';
   switch (key) {
-    case 'iris': special.lanes = ALL.filter(i => i !== 2 + direction * (beat - 1)); break;
-    case 'lattice': special.height = beat ? 'high' : 'low'; special.lanes = ALL; break;
     case 'boomerang': special.lanes = beat ? ALL.filter(i => i !== origin && Math.abs(i - origin) <= 2) : [origin]; break;
     case 'mines': special.lanes = ALL.filter(i => i === origin || (beat && Math.abs(i - lane) <= 1)); special.height = 'low'; break;
     case 'pincer': special.lanes = beat ? [1, 2, 3] : [0, 1, 3, 4]; break;
@@ -1923,7 +1919,7 @@ const { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } = modules["boss
 
 const BOSSES = Object.freeze({
   5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d',
-    guide: '变道躲避激光或光阵。每套攻击结束后，追到侧面按 F。' },
+    guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
   10: { kind: 'missile', name: '琥珀武装机', hp: 4, color: '#ffbb57',
     guide: '第一发变蓝时按 S 弹反。避开后续攻势，待武装机降温时结算回击。' },
   15: { kind: 'ram', name: '赤翼突击机', hp: 4, color: '#ff7961',
@@ -1944,6 +1940,31 @@ const PARRY_WINDOW = 0.49;
 const PERFECT_PARRY_WINDOW = 0.16;
 const LASER_PULSES = 6;
 const LASER_LANES = [[0, 2, 4], [1, 3]];
+const LASER_FLASH_TIME = 0.105;
+const LASER_FULL_SPEED_SHOT = LASER_PULSES * 4 - 1;
+const LASER_BODY_LANES = [1, 2, 3];
+const laserMasks = [];
+for (let bits = 1; bits < 1 << LANE_COUNT; bits++) {
+  const lanes = LANE_CENTERS.map((_, lane) => lane).filter(lane => bits & (1 << lane));
+  if (lanes.length <= 3) laserMasks.push(lanes);
+}
+
+function laserCadence(fired) {
+  return lerp(2, 0.5, clamp(fired / LASER_FULL_SPEED_SHOT, 0, 1));
+}
+
+function chooseLaserLanes(previous, fired, random) {
+  const regular = LASER_LANES[fired % LASER_LANES.length];
+  const reachable = mask => LANE_CENTERS.every((_, lane) => previous.includes(lane) ||
+    [lane - 1, lane, lane + 1].some(next => next >= 0 && next < LANE_COUNT && !mask.includes(next)));
+  if (fired < 3 || (reachable(regular) && random() > Math.min(1, (fired - 2) / 7))) return regular;
+  const eligible = laserMasks.filter(mask => {
+    if (mask.length === previous.length && mask.every((lane, i) => lane === previous[i])) return false;
+    // A player in any previous gap can reach a new gap with at most one lane change.
+    return reachable(mask);
+  });
+  return eligible[Math.floor(random() * eligible.length)];
+}
 const SHOCKWAVE_CLEARANCE = 0.97;
 const SCOUT_SPEED = 27;
 const SCOUT_REACH = ROW_GAP / 2;
@@ -1972,7 +1993,7 @@ function createBoss(number, random = Math.random) {
   return {
     ...spec, maxHp: spec.hp, random, time: 0, phase: 'arrival', age: 0, duration: 2.65,
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
-    salvo: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
+    salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
     scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
@@ -2004,8 +2025,10 @@ function contiguousLanes(lane, width, random) {
 
 function warnLaser(boss) {
   boss.hitPlayer = false;
-  boss.lanes = LASER_LANES[boss.salvo % 2];
-  phase(boss, 'warning', boss.salvo === 0 ? 0.99 : boss.hp <= 2 ? 0.61 : 0.71);
+  boss.lanes = chooseLaserLanes(boss.salvo > 0 ? boss.lanes : [], boss.laserShots, boss.random);
+  const positions = LASER_BODY_LANES.filter(lane => lane !== boss.weakLane);
+  boss.weakLane = positions[Math.floor(boss.random() * positions.length)];
+  phase(boss, 'warning', laserCadence(boss.laserShots) - LASER_FLASH_TIME);
   return 'warning';
 }
 
@@ -2030,7 +2053,7 @@ function startRound(boss, player) {
     phase(boss, 'patrol', Infinity);
     return null;
   }
-  if (boss.kind !== 'missile' && boss.round % 3 !== 1) {
+  if (boss.kind === 'ram' && boss.round % 3 !== 1) {
     boss.weakLane = laneAt(player.x);
     return startSpecial(boss, player);
   }
@@ -2049,10 +2072,7 @@ function nextSpecialBeat(boss, player) {
 }
 
 function startSalvo(boss, player) {
-  if (boss.kind === 'laser') {
-    boss.weakLane = laneAt(player.x);
-    return warnLaser(boss);
-  }
+  if (boss.kind === 'laser') return warnLaser(boss);
   if (boss.kind === 'ram') return warnRam(boss, player);
   boss.lanes = [laneAt(player.x)];
   boss.reflectedHit = false;
@@ -2302,23 +2322,29 @@ function ramContactTime(boss) {
   return travel <= 1.5 ? 0 : boss.duration * (1 - 1.5 / travel) ** (1 / 1.45);
 }
 
-function advanceLaneAttack(boss, player, elapsed) {
-  const ram = boss.kind === 'ram';
-  if (ram) boss.z = lerp(boss.fromZ, RAM_END_Z, (clamp(boss.age / boss.duration, 0, 1)) ** 1.45);
-  const contact = !ram || boss.age > ramContactTime(boss);
-  const struck = contact && !boss.hitPlayer && boss.lanes.includes(laneAt(player.x));
+function advanceRam(boss, player, elapsed) {
+  boss.z = lerp(boss.fromZ, RAM_END_Z, clamp(boss.age / boss.duration, 0, 1) ** 1.45);
+  const struck = boss.age > ramContactTime(boss) && !boss.hitPlayer && boss.lanes.includes(laneAt(player.x));
   if (struck) boss.hitPlayer = true;
-  let transition = null;
-  if (elapsed) {
-    boss.salvo++;
-    if (ram) {
-      phase(boss, 'shockwave', boss.hp <= 2 ? 0.83 : 0.96);
-      transition = 'shockWarning';
-    } else {
-      transition = boss.salvo < LASER_PULSES ? warnLaser(boss) : finishAssault(boss);
-    }
-  }
-  return struck ? (ram ? 'ramCollision' : 'laserCollision') : transition;
+  if (elapsed) phase(boss, 'shockwave', boss.hp <= 2 ? 0.83 : 0.96);
+  return struck ? 'ramCollision' : elapsed ? 'shockWarning' : null;
+}
+
+function fireLaser(boss, player) {
+  const overflow = boss.age - boss.duration;
+  phase(boss, 'attack', LASER_FLASH_TIME);
+  boss.age = Math.min(overflow, LASER_FLASH_TIME * 0.5);
+  boss.laserShots++;
+  boss.hitPlayer = boss.lanes.includes(laneAt(player.x));
+  return boss.hitPlayer ? 'laserCollision' : 'fire';
+}
+
+function finishLaser(boss) {
+  if (++boss.salvo >= LASER_PULSES) return finishAssault(boss);
+  const overflow = boss.age - boss.duration;
+  const event = warnLaser(boss);
+  boss.age = overflow;
+  return event;
 }
 
 function advanceBoss(boss, dt, player, forwardSpeed) {
@@ -2328,9 +2354,11 @@ function advanceBoss(boss, dt, player, forwardSpeed) {
   const easing = easeInOutCubic(clamp(boss.age / boss.duration, 0, 1));
   if (boss.kind === 'carrier') {
     boss.x = Math.sin(boss.time * 0.53) * LANE_WIDTH * 0.82;
-  } else if (boss.phase === 'warning' || boss.phase === 'attack') {
-    const aim = boss.kind === 'ram' ? attackCenter(boss) :
-      LANE_CENTERS[boss.kind === 'laser' ? boss.weakLane : boss.lanes[0]] * (boss.kind === 'missile' ? 0.55 : 1);
+  } else if (boss.kind === 'laser' && boss.phase === 'warning') {
+    boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 6.8, dt);
+    if (elapsed) boss.x = LANE_CENTERS[boss.weakLane];
+  } else if (boss.kind !== 'laser' && (boss.phase === 'warning' || boss.phase === 'attack')) {
+    const aim = boss.kind === 'ram' ? attackCenter(boss) : LANE_CENTERS[boss.lanes[0]] * 0.55;
     boss.x = damp(boss.x, aim, 6, dt);
   }
 
@@ -2358,15 +2386,16 @@ function advanceBoss(boss, dt, player, forwardSpeed) {
       return startRound(boss, player);
     case 'warning':
       if (!elapsed) return null;
+      if (boss.kind === 'laser') return fireLaser(boss, player);
       if (boss.kind === 'missile') {
         boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
         phase(boss, 'inbound', 1.40);
       } else {
-        const flashTime = boss.kind === 'laser' ? 0.31 : boss.hp <= 2 ? 0.71 : 0.80;
+        const flashTime = boss.hp <= 2 ? 0.71 : 0.80;
         phase(boss, 'attack', flashTime);
       }
       return 'fire';
-    case 'attack': return advanceLaneAttack(boss, player, elapsed);
+    case 'attack': return boss.kind === 'laser' ? elapsed ? finishLaser(boss) : null : advanceRam(boss, player, elapsed);
     case 'shockwave': {
       if (!elapsed) return null;
       const struck = (player.y ?? 0) < SHOCKWAVE_CLEARANCE;
@@ -2468,7 +2497,7 @@ function bossPrompt(boss, player) {
   if (state === 'shockwave') return { text: '贴地冲击波 · ' + (boss.duration - boss.age <= 0.52 ? '现在飞跃！' : '准备飞跃') };
   return { text: '对方正在拉开距离' };
 }
-return { BOSSES, ELBOW_IMPACT_TIME, RAM_END_Z, PARRY_WINDOW, PERFECT_PARRY_WINDOW, LASER_PULSES, SHOCKWAVE_CLEARANCE, SCOUT_SPEED, loadBossCheckpoints, saveBossCheckpoints, createBoss, laneAt, bossCanParry, bossCanElbowScout, bossCanMelee, carrierCanLaunch, bossAction, bossParry, bossScoutElbow, ramContactTime, advanceBoss, bossPrompt };
+return { BOSSES, ELBOW_IMPACT_TIME, RAM_END_Z, PARRY_WINDOW, PERFECT_PARRY_WINDOW, LASER_PULSES, LASER_FLASH_TIME, laserCadence, chooseLaserLanes, SHOCKWAVE_CLEARANCE, SCOUT_SPEED, loadBossCheckpoints, saveBossCheckpoints, createBoss, laneAt, bossCanParry, bossCanElbowScout, bossCanMelee, carrierCanLaunch, bossAction, bossParry, bossScoutElbow, ramContactTime, advanceBoss, bossPrompt };
 })();
 
 modules["level-map.js"] = (() => {
@@ -3207,8 +3236,6 @@ const hits = {
   bodyCollision: ['靠近时与机身相撞','triangle',315,-232,0.21,'highpass',1240],
   carrierCollision: ['被运输机甲板炮击中','sawtooth',700,-620,0.43,'bandpass',1380],
   scoutCollision: ['与侦察机正面相撞','square',390,-326,0.32,'highpass',2070],
-  irisCollision: ['被折射光闸切中','sine',1620,-1120,0.31,'highpass',3700],
-  latticeCollision: ['撞上立体光栅','triangle',830,670,0.23,'bandpass',2410],
   boomerangCollision: ['被回旋弹擦中','sawtooth',385,530,0.28,'bandpass',990],
   minesCollision: ['触发磁吸雷','sine',118,-82,0.53,'lowpass',702],
   pincerCollision: ['机翼夹击','square',183,-88,0.23,'bandpass',540],
@@ -5108,7 +5135,7 @@ function bossTelegraph(boss) {
       lanes: boss.lanes, height: 'any', color: ram ? '#ffab62' : '#ff78ac', symbol: ram ? 'ram' : 'laser',
       remaining: firing ? Math.max(0, contact - boss.age) : ageLeft(boss),
       lead: firing && ram ? Math.max(0.05, contact) : boss.duration,
-      active: firing && (!ram || boss.age >= contact), resolved: boss.hitPlayer,
+      active: firing && (!ram || boss.age >= contact), resolved: (firing && !ram) || boss.hitPlayer,
       beat: ram ? undefined : boss.salvo, beats: ram ? undefined : LASER_PULSES
     };
   }
@@ -5160,7 +5187,7 @@ const { TAU, clamp } = modules["math.js"];
 
 const INK = '#102138';
 const SAFE = '#91ffeb';
-const WHITE = '#fff9f2';
+const PLASMA = '#fff9f2';
 const WALL = 'rgba(10,20,37,.88)';
 
 function createBossCues(game, ctx, camera) {
@@ -5180,90 +5207,175 @@ function createBossCues(game, ctx, camera) {
     ctx.stroke();
   }
 
-  function quad(lane, near, far, height, fraction = 0.47) {
-    const x = LANE_CENTERS[lane];
-    const w = LANE_WIDTH * fraction;
-    return [project(x - w, height, near), project(x - w, height, far),
-      project(x + w, height, far), project(x + w, height, near)];
+  function ellipseAt(x, y, z, width, depth) {
+    const points = [];
+    for (let i = 0; i < 28; i++) {
+      const angle = i * TAU / 28;
+      points.push(project(x + Math.cos(angle) * width, y, z + Math.sin(angle) * depth));
+    }
+    return points;
+  }
+
+  function illuminated(points, color, core, width) {
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+    line(points, color + 'a0', width * 2.5);
+    ctx.shadowBlur = 0;
+    line(points, core, width);
+    ctx.restore();
+  }
+
+  function drawImpactRing(x, height, z, cue, strength) {
+    const width = 0.42 + strength * 0.47;
+    const rim = ellipseAt(x, height, z, width, width * 0.86);
+    polygon(rim);
+    ctx.fillStyle = cue.color + (cue.active ? '68' : '24');
+    ctx.fill();
+    const p = project(x, height, z);
+    ctx.setLineDash(cue.active ? [] : [Math.max(3, p.s * 0.16), Math.max(3, p.s * 0.12)]);
+    illuminated([...rim, rim[0]], cue.color, cue.color, cue.active ? 2.8 : 1.7);
+    ctx.setLineDash([]);
+  }
+
+  function drawLightGate(x, z, cue, power) {
+    const half = LANE_WIDTH * 0.485;
+    const bottom = cue.height === 'high' ? cue.clearance : 0;
+    const top = cue.height === 'low' ? cue.clearance : 2.1;
+    const face = [project(x - half, bottom, z), project(x + half, bottom, z),
+      project(x + half, top, z), project(x - half, top, z)];
+    const current = cue.active ? PLASMA : cue.color;
+    const gradient = ctx.createLinearGradient(face[0].x, face[0].y, face[3].x, face[3].y + 0.01);
+    gradient.addColorStop(0, cue.color + (cue.active ? '53' : '17'));
+    gradient.addColorStop(0.55, cue.color + (cue.active ? 'ba' : '52'));
+    gradient.addColorStop(1, cue.color + (cue.active ? '45' : '24'));
+    polygon(face);
+    ctx.fillStyle = gradient;
+    ctx.fill();
+    illuminated([face[0], face[3], face[2], face[1]], cue.color, current, 1.3 + power * 1.1);
+    for (const side of [-1, 1]) {
+      const edge = x + side * half;
+      const thread = [project(edge, bottom + (top - bottom) * 0.32, z),
+        project(edge - side * 0.23, bottom + (top - bottom) * 0.5, z),
+        project(edge, bottom + (top - bottom) * 0.68, z)];
+      line(thread, PLASMA, 1.35);
+    }
+  }
+
+  function drawWake(cue, depth, power) {
+    // A low rolling front curls as it closes, with open air above it.
+    const lower = [];
+    const upper = [];
+    const left = LANE_CENTERS[cue.lanes[0]] - LANE_WIDTH * 0.5;
+    const right = LANE_CENTERS[cue.lanes.at(-1)] + LANE_WIDTH * 0.5;
+    for (let i = 0; i <= 32; i++) {
+      const x = left + (right - left) * i / 32;
+      const z = depth + Math.sin(i * 0.66 - power * 4) * 0.36;
+      lower.push(project(x, 0.05, z - 0.28));
+      upper.push(project(x, 0.33 + Math.sin(i * 0.61 + power * 8) ** 2 * 0.42, z));
+    }
+    polygon([...upper, ...lower.reverse()]);
+    ctx.fillStyle = cue.color + '72';
+    ctx.fill();
+    illuminated(upper, cue.color, PLASMA, 1.5 + power * 2.1);
+  }
+
+  function drawBurst(x, z, cue, power) {
+    const high = cue.height === 'high';
+    const base = high ? cue.clearance : 0.03;
+    const p = project(x, base + (high ? 0.74 : 0.22), z);
+    const radius = Math.max(4, p.s * (0.24 + power * 0.36));
+    drawImpactRing(x, base, z, cue, power);
+    const bloom = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 1.7);
+    bloom.addColorStop(0, cue.active ? PLASMA : cue.color + 'ad');
+    bloom.addColorStop(0.48, cue.color + '58');
+    bloom.addColorStop(1, cue.color + '00');
+    ctx.fillStyle = bloom;
+    ctx.fillRect(p.x - radius * 2, p.y - radius * 2, radius * 4, radius * 4);
+    const rays = cue.active ? 8 : 4;
+    for (let i = 0; i < rays; i++) {
+      const angle = i / rays * TAU + power * 0.85;
+      const dx = Math.cos(angle) * radius;
+      const dy = Math.sin(angle) * radius;
+      line([{ x: p.x + dx * 0.46, y: p.y + dy * 0.46 },
+        { x: p.x + dx * 1.33, y: p.y + dy * 1.33 }], cue.color, 1.65);
+    }
+  }
+
+  function chargeLaser(x, cue, power) {
+    const z = 3.4;
+    const p = project(x, 0.72, z);
+    const radius = Math.max(4, p.s * (0.11 + 0.17 * power));
+    const outer = p.s * (0.91 - power * 0.52);
+    const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 2.6);
+    glow.addColorStop(0, '#fff5fa');
+    glow.addColorStop(0.35, cue.color);
+    glow.addColorStop(1, cue.color + '00');
+    ctx.fillStyle = glow;
+    ctx.fillRect(p.x - radius * 3, p.y - radius * 3, radius * 6, radius * 6);
+    const ring = ellipseAt(x, 0.05, z, 0.63, 0.7);
+    illuminated([...ring, ring[0]], cue.color, power > 0.78 ? PLASMA : cue.color, 1.3);
+    for (let i = 0; i < 20; i++) {
+      const flow = (game.worldTime * (1.18 + power * 2.2) + i * 0.618) % 1;
+      const angle = i * 2.399 + game.worldTime * 1.6 + power * 2.1;
+      const distance = radius * 0.42 + outer * (1 - flow) ** 1.25;
+      const dx = Math.cos(angle), dy = Math.sin(angle) * 0.79;
+      const tail = distance + 3 + power * 7;
+      line([{ x: p.x + dx * tail, y: p.y + dy * tail },
+        { x: p.x + dx * distance, y: p.y + dy * distance }], i % 3 ? cue.color + 'b8' : PLASMA,
+      1 + power * 0.75);
+    }
+  }
+
+  function drawFormation(boss) {
+    const far = Math.max(0.25, boss.z - 0.25);
+    for (const lane of [boss.weakLane - 1, boss.weakLane + 1]) {
+      const x = LANE_CENTERS[lane];
+      if (x === undefined) continue;
+      const rim = ellipseAt(x, 0.14, far, 0.7, 0.86);
+      ctx.setLineDash([5, 5]);
+      illuminated([...rim, rim[0]], SAFE, SAFE, 1.7);
+      ctx.setLineDash([]);
+    }
   }
 
   function world(boss, cue) {
     ctx.save();
     ctx.lineJoin = 'round';
-    if (boss.phase === 'vulnerable' && !boss.elbow?.pending) {
-      const far = Math.max(4, Math.min(boss.z + 3, 36));
-      for (const lane of [boss.weakLane - 1, boss.weakLane + 1]) {
-        if (LANE_CENTERS[lane] === undefined) continue;
-        const x = LANE_CENTERS[lane];
-        polygon(quad(lane, 0.1, far, 0.025, 0.34));
-        ctx.fillStyle = '#48f7d326';
-        ctx.fill();
-        ctx.setLineDash([5, 6]);
-        line([project(x, 0.04, 0.2), project(x, 0.04, far)], SAFE, 2);
-        ctx.setLineDash([]);
-      }
-    }
-
+    ctx.lineCap = 'round';
+    if (boss.phase === 'vulnerable' && !boss.elbow?.pending) drawFormation(boss);
     if (cue?.lanes) {
-      const response = telegraphResponse(cue, game.player);
-      if (response?.kind === 'side' && !cue.active) drawEscapeLane(response.lane);
-      const far = Math.min(38, Math.max(6, boss.z));
-      const height = cue.height === 'high' ? cue.clearance + 0.035 : 0.035;
-      const rush = cueProgress(cue);
-      const front = Math.max(0, far * (1 - rush ** 1.36));
-      for (const lane of cue.lanes) {
-        const corners = quad(lane, -2.2, far, height);
-        polygon(corners);
-        const wash = ctx.createLinearGradient(0, corners[1].y, 0, corners[0].y + 1);
-        wash.addColorStop(0, cue.color + '0d');
-        wash.addColorStop(1, cue.color + (cue.active ? '89' : cue.tracking ? '22' : '61'));
-        ctx.fillStyle = wash;
-        ctx.fill();
-
+      const power = cueProgress(cue);
+      const depth = cue.active ? 0 : 24 * (1 - power) ** 1.18;
+      const flame = cue.symbol === 'wake' || (cue.symbol === 'vortex' && cue.height === 'low');
+      if (flame) drawWake(cue, depth, power);
+      else for (const lane of cue.lanes) {
         const x = LANE_CENTERS[lane];
-        const left = x - LANE_WIDTH * 0.47, right = x + LANE_WIDTH * 0.47;
-        ctx.setLineDash(cue.active ? [] : cue.tracking ? [2, 6] : [6, 5]);
-        for (const edge of [left, right]) {
-          const rail = [project(edge, height, -1.8), project(edge, height, far)];
-          line(rail, '#152237b0', 4);
-          line(rail, cue.color, 1.6);
-        }
-        ctx.setLineDash([]);
-
-        if (cue.height === 'high') {
-          // Show the open space beneath the raised hazard.
-          const gate = [project(left, 0.04, front), project(left, height, front),
-            project(right, height, front), project(right, 0.04, front)];
-          line(gate, '#16253c', 5);
-          line(gate, cue.color, 2);
-        }
-
-        if (!cue.tracking && !cue.resolved) {
-          const across = [project(left, height, front), project(right, height, front)];
-          line(across, INK, 5);
-          line(across, WHITE, cue.active ? 3.8 : 2.6);
-        }
-
-        if (!cue.resolved) {
-          // Diagonal marks read as blocked lanes even when hue is hard to distinguish.
-          for (let z = 1; z <= far - 1; z += 6) {
-            const p = [project(left + 0.26, height, z), project(right - 0.26, height, z + 1.1)];
-            line(p, cue.color + '9a', 1.15);
-          }
+        switch (cue.symbol) {
+          case 'laser':
+            if (!cue.active) chargeLaser(x, cue, power);
+            break;
+          case 'wings':
+            drawLightGate(x, depth, cue, power);
+            break;
+          case 'vortex':
+            drawBurst(x, depth, cue, power);
+            break;
+          case 'mine':
+          case 'burst':
+            drawBurst(x, depth, cue, power);
+            break;
+          case 'missile':
+            if (!cue.tracking) drawImpactRing(x, 0.045, 0, cue, power);
+            break;
+          case 'cannon':
+          case 'ram':
+            drawImpactRing(x, 0.045, 0, cue, cue.symbol === 'ram' ? 0.6 + power * 0.4 : power);
+            break;
         }
       }
     }
     ctx.restore();
-  }
-
-  function drawEscapeLane(lane) {
-    const x = LANE_CENTERS[lane];
-    for (const z of [1, 5, 11]) {
-      const points = [project(x - 0.34, 0.04, z - 0.6), project(x, 0.04, z),
-        project(x + 0.34, 0.04, z - 0.6)];
-      line(points, '#123548a0', 4);
-      line(points, '#b4ffeccc', 1.65);
-    }
   }
 
   function rounded(x, y, w, h, radius, fill, stroke, width = 1) {
@@ -5320,58 +5432,12 @@ function createBossCues(game, ctx, camera) {
     rounded(bx, y - 17, width, 34, 9, ready ? WALL : '#152641bd', color, ready ? 1.8 : 1.1);
     icon(kind, bx + 19, y, 18, color, direction);
     if (key) {
-      ctx.fillStyle = WHITE;
+      ctx.fillStyle = PLASMA;
       ctx.font = '700 12px system-ui';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(key, bx + (width + 29) / 2, y);
     }
-  }
-
-  function laneRail(cue, response) {
-    const { W, H } = game;
-    const tile = clamp(W * 0.112, 32, 48);
-    const spacing = tile + 4;
-    const x = W / 2 - spacing * 2;
-    const y = H * 0.817;
-    const own = laneAt(game.player.x);
-    const outer = (spacing * 5 + 12) / 2;
-    rounded(W / 2 - outer, y - 27, outer * 2, 59, 11, WALL, '#a5c9e978');
-    for (let lane = 0; lane < LANE_CENTERS.length; lane++) {
-      const danger = cue.lanes.includes(lane);
-      const color = danger ? cue.color : SAFE;
-      const center = x + spacing * lane;
-      rounded(center - tile / 2, y - 15, tile, 25, 5,
-        danger ? color + (cue.active ? 'ad' : '47') : '#133940', color + (cue.tracking && danger ? '85' : 'd9'));
-      const mark = danger && cue.height === 'low' ? 'jump' :
-        danger && cue.height === 'high' ? 'stayLow' : 'diamond';
-      if (danger && cue.height === 'any') {
-        line([{ x: center - 5, y: y + 3 }, { x: center + 5, y: y - 7 }], color, 2.1);
-        line([{ x: center - 1, y: y + 3 }, { x: center + 9, y: y - 7 }], color, 2.1);
-      } else {
-        icon(mark, center, y - 2, danger ? 14 : 13, color);
-      }
-      if (own === lane) {
-        polygon([{ x: center - 5, y: y - 22 }, { x: center + 5, y: y - 22 }, { x: center, y: y - 17 }]);
-        ctx.fillStyle = WHITE;
-        ctx.fill();
-      }
-      if (response?.lane === lane) rounded(center - tile / 2, y - 15, tile, 25, 5, '#ffffff00', WHITE, 2.2);
-    }
-    const width = outer * 2 - 18;
-    rounded(W / 2 - width / 2, y + 17, width, 4, 2, '#35536c');
-    const fill = width * cueProgress(cue);
-    if (fill > 0.5) rounded(W / 2 - width / 2, y + 17, fill, 4, 2, cue.color);
-    if (cue.beats > 1) {
-      for (let beat = 0; beat < cue.beats; beat++) {
-        const px = W / 2 + (beat - (cue.beats - 1) / 2) * 10;
-        ctx.fillStyle = beat === cue.beat ? WHITE : beat < cue.beat ? cue.color : '#7994ac';
-        ctx.beginPath();
-        ctx.arc(px, y + 27, beat === cue.beat ? 2.5 : 1.65, 0, TAU);
-        ctx.fill();
-      }
-    }
-    return y;
   }
 
   function drawParry(cue, player) {
@@ -5405,13 +5471,19 @@ function createBossCues(game, ctx, camera) {
       drawParry(cue, player);
     } else if (cue?.lanes) {
       const response = telegraphResponse(cue, game.player);
-      const rail = laneRail(cue, response);
       if (response) {
         const x = clamp(player.x, 32, game.W - 32);
-        const y = Math.min(player.y - 47, rail - 66);
+        const y = player.y - clamp(player.s * 1.09, 43, 76);
         const ready = response.ready ?? true;
         const color = response.kind === 'jump' && !ready ? '#d5e0ea' : SAFE;
-        badge(response.kind, x, y, color, {
+        if (response.kind === 'side') {
+          const target = project(LANE_CENTERS[response.lane], 0.1, 0.15);
+          const rim = ellipseAt(LANE_CENTERS[response.lane], 0.1, 0.15, 0.64, 0.72);
+          illuminated([...rim, rim[0]], SAFE, SAFE, 1.9);
+          icon('side', target.x, target.y - 12, 19, PLASMA, response.direction);
+          const near = clamp(player.x + response.direction * clamp(player.s * 0.92, 34, 56), 18, game.W - 18);
+          badge('side', near, player.y - 7, SAFE, { direction: response.direction });
+        } else badge(response.kind, x, y, color, {
           direction: response.direction, ready, key: response.kind === 'jump' ? '↑' : undefined
         });
       }
@@ -5789,71 +5861,55 @@ function createBossScene(game, ctx, camera) {
     ctx.setLineDash([]);
   }
 
-  function laneBand(first, last, near, far, fill, stroke, dash = []) {
-    const x1 = LANE_CENTERS[first] - LANE_WIDTH / 2 + 0.075;
-    const x2 = LANE_CENTERS[last] + LANE_WIDTH / 2 - 0.075;
-    path([project(x1, 0.05, near), project(x1, 0.05, far), project(x2, 0.05, far), project(x2, 0.05, near)]);
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.9;
-    ctx.setLineDash(dash);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
   function drawHazard(boss) {
-    const firing = boss.phase === 'attack';
-    const ram = boss.kind === 'ram';
-    if (!firing || (!ram && boss.kind !== 'laser')) return;
-    const far = ram ? 36 : boss.z + 1;
-    ctx.lineDashOffset = -boss.time * 35;
-    if (ram) {
-      const front = Math.max(0, boss.z - 10.3);
-      laneBand(boss.lanes[0], boss.lanes.at(-1), front - 1.1, front + 1.9, '#ffbd5c66', '#fff0bf');
-      for (let z = 1 - boss.age * 13 % 6; z < far - 2; z += 6) {
-        for (const lane of boss.lanes) {
-          const x = LANE_CENTERS[lane];
-          path([project(x - 0.72, 0.04, z + 0.9), project(x, 0.04, z), project(x + 0.72, 0.04, z + 0.9)]);
-          ctx.strokeStyle = '#fff2bcc0';
-          ctx.stroke();
-        }
-      }
-    } else {
-      ctx.lineCap = 'round';
-      for (const lane of boss.lanes) {
-        const x = LANE_CENTERS[lane];
-        const end = project(x, 0.7, -3.1);
-        path([project(boss.x + x * 0.22, 0.95, boss.z - 1.9), project(x, 0.7, 25), end]);
-        ctx.strokeStyle = '#ff337b';
-        ctx.shadowColor = '#ff4ba7';
-        ctx.shadowBlur = 27;
-        ctx.lineWidth = clamp(end.s * 0.24, 7, 24);
+    if (boss.phase !== 'attack') return;
+    if (boss.kind === 'ram') {
+      const center = (LANE_CENTERS[boss.lanes[0]] + LANE_CENTERS[boss.lanes.at(-1)]) / 2;
+      const width = LANE_WIDTH * boss.lanes.length * 0.5;
+      for (let i = 0; i < 3; i++) {
+        const z = boss.z - (i + 1) * 1.65;
+        const tips = [project(center - width, 0.75, z + 1.8), project(center, 0.74, z),
+          project(center + width, 0.75, z + 1.8)];
+        path(tips);
+        ctx.strokeStyle = i === 0 ? '#ffecbc' : '#ffc37381';
+        ctx.lineWidth = 3 - i * 0.45;
         ctx.stroke();
-        ctx.strokeStyle = '#fff3fc';
-        ctx.lineWidth *= 0.35;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
       }
+      return;
     }
-  }
-
-  function drawShockwave(boss) {
-    if (boss.phase !== 'shockwave') return;
-    const progress = clamp(boss.age / boss.duration, 0, 1);
-    const z = boss.z * (1 - progress ** 1.36);
-    const urgent = boss.duration - boss.age <= 0.52;
-    laneBand(0, LANE_CENTERS.length - 1, z - 0.85, z + 2,
-      urgent ? '#ffdc806a' : '#ffa85b43', urgent ? '#fff6ba' : '#ffda9b');
-    const front = LANE_CENTERS.map((x, i) => project(x, 0.22, z - (i % 2) * 0.22));
-    path(front);
-    ctx.strokeStyle = '#fff1be';
-    ctx.shadowColor = '#ff942d';
-    ctx.shadowBlur = 18;
-    ctx.lineWidth = urgent ? 5 : 3;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    if (boss.kind !== 'laser') return;
+    const flash = Math.max(0, 1 - boss.age / boss.duration);
+    ctx.save();
+    ctx.globalAlpha = Math.sqrt(flash);
+    ctx.globalCompositeOperation = 'screen';
+    for (const lane of boss.lanes) {
+      const x = LANE_CENTERS[lane];
+      const source = project(boss.x + Math.sign(x - boss.x) * 1.1, 1.02, boss.z - 0.96);
+      const front = -5;
+      const end = project(x, 0.78, front);
+      const left = x - LANE_WIDTH * 0.5;
+      const right = x + LANE_WIDTH * 0.5;
+      const throat = 17;
+      const beam = ctx.createLinearGradient(source.x, source.y, end.x, end.y);
+      beam.addColorStop(0, '#ff77caa6');
+      beam.addColorStop(0.31, '#ff337ccd');
+      beam.addColorStop(1, '#ff4585de');
+      path([source, project(left, 0.78, throat), project(left, 0.78, front),
+        project(right, 0.78, front), project(right, 0.78, throat)]);
+      ctx.closePath();
+      ctx.shadowColor = '#ff438f';
+      ctx.shadowBlur = 18 * flash;
+      ctx.fillStyle = beam;
+      ctx.fill();
+      const spread = 0.42 + flash * 0.42;
+      path([source, project(x - spread, 0.78, throat), project(x - spread, 0.78, front),
+        project(x + spread, 0.78, front), project(x + spread, 0.78, throat)]);
+      ctx.closePath();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffecf6';
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   function drawCarrierStrike(boss) {
@@ -5974,13 +6030,6 @@ function createBossScene(game, ctx, camera) {
       const color = locked ? '#ff735e' : '#ffb088';
       for (const lane of boss.lanes) {
         const x = LANE_CENTERS[lane];
-        const marker = project(x, 0.09, 0);
-        const r = Math.max(6, marker.s * 0.27);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = locked ? 3 : 1.8;
-        path([{x: marker.x, y: marker.y - r / 2}, {x: marker.x + r, y: marker.y},
-          {x: marker.x, y: marker.y + r / 2}, {x: marker.x - r, y: marker.y}, {x: marker.x, y: marker.y - r / 2}]);
-        ctx.stroke();
         const y = kind === 'lowPair' ? 0.35 : 1.13;
         drawRocket(lerp(missile.x, x, Math.min(1, progress * 3.25)), y, z,
           lerp(missile.x, x, Math.max(0, progress * 3.25 - 0.29)), z + 6, color);
@@ -6025,7 +6074,6 @@ function createBossScene(game, ctx, camera) {
     const cue = bossTelegraph(boss);
     cues.world(boss, cue);
     drawHazard(boss);
-    drawShockwave(boss);
     drawCarrierStrike(boss);
     if (boss.special) drawSpecial(boss);
     const weak = boss.phase === 'vulnerable';
@@ -6141,40 +6189,23 @@ function createBossScene(game, ctx, camera) {
   }
 
   function drawSpecial(boss) {
-    const s = boss.special, info = SPECIALS[s.key];
+    const special = boss.special;
+    const { shape, color } = SPECIALS[special.key];
+    if (shape !== 'cross' && shape !== 'arc') return;
     const firing = boss.phase === 'specialFire';
     const t = clamp(boss.age / boss.duration, 0, 1);
     const progress = firing ? 1 : t;
-    const z = firing ? -t * 3 : 27 * (1 - progress);
-    ctx.save();
-    for (const lane of s.lanes) {
+    const z = firing ? -t * 3 : 29 * (1 - progress ** 1.15);
+    for (const lane of special.lanes) {
       const x = LANE_CENTERS[lane];
-      const p = project(x, s.height === 'high' ? 1.2 : s.height === 'low' ? 0.35 : 0.72, z);
-      const r = p.s * (firing ? 0.7 + t * 0.64 : 0.30 + progress * 0.27);
-      ctx.strokeStyle = info.color; ctx.lineWidth = firing ? 3.6 : 2.2;
-      ctx.shadowColor = info.color; ctx.shadowBlur = firing ? 14 : 6;
-      if (info.shape === 'mine' || info.shape === 'burst') {
-        outline(p.x,p.y,r,r*0.76,info.color,2,[3,3],boss.time);
-        for (let j=0;j<8;j++) {
-          const a=j*TAU/8 + (info.shape === 'burst' ? boss.time : 0);
-          path([{x:p.x+Math.cos(a)*r*0.45,y:p.y+Math.sin(a)*r*0.38},
-            {x:p.x+Math.cos(a)*r*1.26,y:p.y+Math.sin(a)*r}]); ctx.stroke();
-        }
-      } else if (info.shape === 'cross') {
-        const origin = LANE_CENTERS[4-lane];
-        drawAircraft('scout',lerp(origin,x,progress),0.82,z,Math.sign(origin-x)*0.36);
-        path([project(origin,0.68,27),p]); ctx.stroke();
-      } else if (info.shape === 'arc') {
-        const curl = Math.sin(progress*Math.PI) * (s.beat ? -2.6 : 2.6);
-        drawRocket(x+curl,1,z,x+curl+0.75, z+5,info.color);
-      } else if (info.shape === 'gate' || info.shape === 'wings') {
-        const side = info.shape === 'gate' ? 0 : Math.sign(2-lane)*r*0.62;
-        path([{x:p.x-r,y:p.y-r},{x:p.x+side,y:p.y+r*0.17},{x:p.x+r,y:p.y-r}]); ctx.stroke();
+      if (shape === 'cross') {
+        const origin = LANE_CENTERS[4 - lane];
+        drawAircraft('scout', lerp(origin, x, progress), 0.82, z, Math.sign(origin - x) * 0.36);
       } else {
-        for (let j=0;j<3;j++) outline(p.x,p.y+j*r*0.21,r*(1-j*0.2),r*0.32,info.color,2,[8,4],boss.time+j);
+        const curl = Math.sin(progress * Math.PI) * (special.beat ? -2.6 : 2.6);
+        drawRocket(x + curl, 0.84, z, x + curl + 0.75, z + 5, color);
       }
     }
-    ctx.restore();
   }
 
   return { draw, drawCueOverlay: () => cues.screen(game.boss) };
@@ -9748,6 +9779,7 @@ function updateBossFight(dt) {
       sound.tone(boss.kind === 'laser' && boss.salvo % 2 ? 545 : 325, 0.17, 'triangle', 0.11, 170);
       break;
     case 'fire':
+    case 'laserCollision':
       playBossDischarge(sound, boss.kind);
       break;
     case 'shockWarning':

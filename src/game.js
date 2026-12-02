@@ -829,6 +829,7 @@ function updateBossFight(dt) {
       sound.tone(boss.kind === 'laser' && boss.salvo % 2 ? 545 : 325, 0.17, 'triangle', 0.11, 170);
       break;
     case 'fire':
+    case 'laserCollision':
       playBossDischarge(sound, boss.kind);
       break;
     case 'shockWarning':

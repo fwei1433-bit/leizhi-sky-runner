@@ -54,7 +54,7 @@ export function bossTelegraph(boss) {
       lanes: boss.lanes, height: 'any', color: ram ? '#ffab62' : '#ff78ac', symbol: ram ? 'ram' : 'laser',
       remaining: firing ? Math.max(0, contact - boss.age) : ageLeft(boss),
       lead: firing && ram ? Math.max(0.05, contact) : boss.duration,
-      active: firing && (!ram || boss.age >= contact), resolved: boss.hitPlayer,
+      active: firing && (!ram || boss.age >= contact), resolved: (firing && !ram) || boss.hitPlayer,
       beat: ram ? undefined : boss.salvo, beats: ram ? undefined : LASER_PULSES
     };
   }

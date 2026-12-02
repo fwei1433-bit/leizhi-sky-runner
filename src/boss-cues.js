@@ -5,7 +5,7 @@ import { TAU, clamp } from './math.js';
 
 const INK = '#102138';
 const SAFE = '#91ffeb';
-const WHITE = '#fff9f2';
+const PLASMA = '#fff9f2';
 const WALL = 'rgba(10,20,37,.88)';
 
 export function createBossCues(game, ctx, camera) {
@@ -25,90 +25,175 @@ export function createBossCues(game, ctx, camera) {
     ctx.stroke();
   }
 
-  function quad(lane, near, far, height, fraction = 0.47) {
-    const x = LANE_CENTERS[lane];
-    const w = LANE_WIDTH * fraction;
-    return [project(x - w, height, near), project(x - w, height, far),
-      project(x + w, height, far), project(x + w, height, near)];
+  function ellipseAt(x, y, z, width, depth) {
+    const points = [];
+    for (let i = 0; i < 28; i++) {
+      const angle = i * TAU / 28;
+      points.push(project(x + Math.cos(angle) * width, y, z + Math.sin(angle) * depth));
+    }
+    return points;
+  }
+
+  function illuminated(points, color, core, width) {
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+    line(points, color + 'a0', width * 2.5);
+    ctx.shadowBlur = 0;
+    line(points, core, width);
+    ctx.restore();
+  }
+
+  function drawImpactRing(x, height, z, cue, strength) {
+    const width = 0.42 + strength * 0.47;
+    const rim = ellipseAt(x, height, z, width, width * 0.86);
+    polygon(rim);
+    ctx.fillStyle = cue.color + (cue.active ? '68' : '24');
+    ctx.fill();
+    const p = project(x, height, z);
+    ctx.setLineDash(cue.active ? [] : [Math.max(3, p.s * 0.16), Math.max(3, p.s * 0.12)]);
+    illuminated([...rim, rim[0]], cue.color, cue.color, cue.active ? 2.8 : 1.7);
+    ctx.setLineDash([]);
+  }
+
+  function drawLightGate(x, z, cue, power) {
+    const half = LANE_WIDTH * 0.485;
+    const bottom = cue.height === 'high' ? cue.clearance : 0;
+    const top = cue.height === 'low' ? cue.clearance : 2.1;
+    const face = [project(x - half, bottom, z), project(x + half, bottom, z),
+      project(x + half, top, z), project(x - half, top, z)];
+    const current = cue.active ? PLASMA : cue.color;
+    const gradient = ctx.createLinearGradient(face[0].x, face[0].y, face[3].x, face[3].y + 0.01);
+    gradient.addColorStop(0, cue.color + (cue.active ? '53' : '17'));
+    gradient.addColorStop(0.55, cue.color + (cue.active ? 'ba' : '52'));
+    gradient.addColorStop(1, cue.color + (cue.active ? '45' : '24'));
+    polygon(face);
+    ctx.fillStyle = gradient;
+    ctx.fill();
+    illuminated([face[0], face[3], face[2], face[1]], cue.color, current, 1.3 + power * 1.1);
+    for (const side of [-1, 1]) {
+      const edge = x + side * half;
+      const thread = [project(edge, bottom + (top - bottom) * 0.32, z),
+        project(edge - side * 0.23, bottom + (top - bottom) * 0.5, z),
+        project(edge, bottom + (top - bottom) * 0.68, z)];
+      line(thread, PLASMA, 1.35);
+    }
+  }
+
+  function drawWake(cue, depth, power) {
+    // A low rolling front curls as it closes, with open air above it.
+    const lower = [];
+    const upper = [];
+    const left = LANE_CENTERS[cue.lanes[0]] - LANE_WIDTH * 0.5;
+    const right = LANE_CENTERS[cue.lanes.at(-1)] + LANE_WIDTH * 0.5;
+    for (let i = 0; i <= 32; i++) {
+      const x = left + (right - left) * i / 32;
+      const z = depth + Math.sin(i * 0.66 - power * 4) * 0.36;
+      lower.push(project(x, 0.05, z - 0.28));
+      upper.push(project(x, 0.33 + Math.sin(i * 0.61 + power * 8) ** 2 * 0.42, z));
+    }
+    polygon([...upper, ...lower.reverse()]);
+    ctx.fillStyle = cue.color + '72';
+    ctx.fill();
+    illuminated(upper, cue.color, PLASMA, 1.5 + power * 2.1);
+  }
+
+  function drawBurst(x, z, cue, power) {
+    const high = cue.height === 'high';
+    const base = high ? cue.clearance : 0.03;
+    const p = project(x, base + (high ? 0.74 : 0.22), z);
+    const radius = Math.max(4, p.s * (0.24 + power * 0.36));
+    drawImpactRing(x, base, z, cue, power);
+    const bloom = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 1.7);
+    bloom.addColorStop(0, cue.active ? PLASMA : cue.color + 'ad');
+    bloom.addColorStop(0.48, cue.color + '58');
+    bloom.addColorStop(1, cue.color + '00');
+    ctx.fillStyle = bloom;
+    ctx.fillRect(p.x - radius * 2, p.y - radius * 2, radius * 4, radius * 4);
+    const rays = cue.active ? 8 : 4;
+    for (let i = 0; i < rays; i++) {
+      const angle = i / rays * TAU + power * 0.85;
+      const dx = Math.cos(angle) * radius;
+      const dy = Math.sin(angle) * radius;
+      line([{ x: p.x + dx * 0.46, y: p.y + dy * 0.46 },
+        { x: p.x + dx * 1.33, y: p.y + dy * 1.33 }], cue.color, 1.65);
+    }
+  }
+
+  function chargeLaser(x, cue, power) {
+    const z = 3.4;
+    const p = project(x, 0.72, z);
+    const radius = Math.max(4, p.s * (0.11 + 0.17 * power));
+    const outer = p.s * (0.91 - power * 0.52);
+    const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 2.6);
+    glow.addColorStop(0, '#fff5fa');
+    glow.addColorStop(0.35, cue.color);
+    glow.addColorStop(1, cue.color + '00');
+    ctx.fillStyle = glow;
+    ctx.fillRect(p.x - radius * 3, p.y - radius * 3, radius * 6, radius * 6);
+    const ring = ellipseAt(x, 0.05, z, 0.63, 0.7);
+    illuminated([...ring, ring[0]], cue.color, power > 0.78 ? PLASMA : cue.color, 1.3);
+    for (let i = 0; i < 20; i++) {
+      const flow = (game.worldTime * (1.18 + power * 2.2) + i * 0.618) % 1;
+      const angle = i * 2.399 + game.worldTime * 1.6 + power * 2.1;
+      const distance = radius * 0.42 + outer * (1 - flow) ** 1.25;
+      const dx = Math.cos(angle), dy = Math.sin(angle) * 0.79;
+      const tail = distance + 3 + power * 7;
+      line([{ x: p.x + dx * tail, y: p.y + dy * tail },
+        { x: p.x + dx * distance, y: p.y + dy * distance }], i % 3 ? cue.color + 'b8' : PLASMA,
+      1 + power * 0.75);
+    }
+  }
+
+  function drawFormation(boss) {
+    const far = Math.max(0.25, boss.z - 0.25);
+    for (const lane of [boss.weakLane - 1, boss.weakLane + 1]) {
+      const x = LANE_CENTERS[lane];
+      if (x === undefined) continue;
+      const rim = ellipseAt(x, 0.14, far, 0.7, 0.86);
+      ctx.setLineDash([5, 5]);
+      illuminated([...rim, rim[0]], SAFE, SAFE, 1.7);
+      ctx.setLineDash([]);
+    }
   }
 
   function world(boss, cue) {
     ctx.save();
     ctx.lineJoin = 'round';
-    if (boss.phase === 'vulnerable' && !boss.elbow?.pending) {
-      const far = Math.max(4, Math.min(boss.z + 3, 36));
-      for (const lane of [boss.weakLane - 1, boss.weakLane + 1]) {
-        if (LANE_CENTERS[lane] === undefined) continue;
-        const x = LANE_CENTERS[lane];
-        polygon(quad(lane, 0.1, far, 0.025, 0.34));
-        ctx.fillStyle = '#48f7d326';
-        ctx.fill();
-        ctx.setLineDash([5, 6]);
-        line([project(x, 0.04, 0.2), project(x, 0.04, far)], SAFE, 2);
-        ctx.setLineDash([]);
-      }
-    }
-
+    ctx.lineCap = 'round';
+    if (boss.phase === 'vulnerable' && !boss.elbow?.pending) drawFormation(boss);
     if (cue?.lanes) {
-      const response = telegraphResponse(cue, game.player);
-      if (response?.kind === 'side' && !cue.active) drawEscapeLane(response.lane);
-      const far = Math.min(38, Math.max(6, boss.z));
-      const height = cue.height === 'high' ? cue.clearance + 0.035 : 0.035;
-      const rush = cueProgress(cue);
-      const front = Math.max(0, far * (1 - rush ** 1.36));
-      for (const lane of cue.lanes) {
-        const corners = quad(lane, -2.2, far, height);
-        polygon(corners);
-        const wash = ctx.createLinearGradient(0, corners[1].y, 0, corners[0].y + 1);
-        wash.addColorStop(0, cue.color + '0d');
-        wash.addColorStop(1, cue.color + (cue.active ? '89' : cue.tracking ? '22' : '61'));
-        ctx.fillStyle = wash;
-        ctx.fill();
-
+      const power = cueProgress(cue);
+      const depth = cue.active ? 0 : 24 * (1 - power) ** 1.18;
+      const flame = cue.symbol === 'wake' || (cue.symbol === 'vortex' && cue.height === 'low');
+      if (flame) drawWake(cue, depth, power);
+      else for (const lane of cue.lanes) {
         const x = LANE_CENTERS[lane];
-        const left = x - LANE_WIDTH * 0.47, right = x + LANE_WIDTH * 0.47;
-        ctx.setLineDash(cue.active ? [] : cue.tracking ? [2, 6] : [6, 5]);
-        for (const edge of [left, right]) {
-          const rail = [project(edge, height, -1.8), project(edge, height, far)];
-          line(rail, '#152237b0', 4);
-          line(rail, cue.color, 1.6);
-        }
-        ctx.setLineDash([]);
-
-        if (cue.height === 'high') {
-          // Show the open space beneath the raised hazard.
-          const gate = [project(left, 0.04, front), project(left, height, front),
-            project(right, height, front), project(right, 0.04, front)];
-          line(gate, '#16253c', 5);
-          line(gate, cue.color, 2);
-        }
-
-        if (!cue.tracking && !cue.resolved) {
-          const across = [project(left, height, front), project(right, height, front)];
-          line(across, INK, 5);
-          line(across, WHITE, cue.active ? 3.8 : 2.6);
-        }
-
-        if (!cue.resolved) {
-          // Diagonal marks read as blocked lanes even when hue is hard to distinguish.
-          for (let z = 1; z <= far - 1; z += 6) {
-            const p = [project(left + 0.26, height, z), project(right - 0.26, height, z + 1.1)];
-            line(p, cue.color + '9a', 1.15);
-          }
+        switch (cue.symbol) {
+          case 'laser':
+            if (!cue.active) chargeLaser(x, cue, power);
+            break;
+          case 'wings':
+            drawLightGate(x, depth, cue, power);
+            break;
+          case 'vortex':
+            drawBurst(x, depth, cue, power);
+            break;
+          case 'mine':
+          case 'burst':
+            drawBurst(x, depth, cue, power);
+            break;
+          case 'missile':
+            if (!cue.tracking) drawImpactRing(x, 0.045, 0, cue, power);
+            break;
+          case 'cannon':
+          case 'ram':
+            drawImpactRing(x, 0.045, 0, cue, cue.symbol === 'ram' ? 0.6 + power * 0.4 : power);
+            break;
         }
       }
     }
     ctx.restore();
-  }
-
-  function drawEscapeLane(lane) {
-    const x = LANE_CENTERS[lane];
-    for (const z of [1, 5, 11]) {
-      const points = [project(x - 0.34, 0.04, z - 0.6), project(x, 0.04, z),
-        project(x + 0.34, 0.04, z - 0.6)];
-      line(points, '#123548a0', 4);
-      line(points, '#b4ffeccc', 1.65);
-    }
   }
 
   function rounded(x, y, w, h, radius, fill, stroke, width = 1) {
@@ -165,58 +250,12 @@ export function createBossCues(game, ctx, camera) {
     rounded(bx, y - 17, width, 34, 9, ready ? WALL : '#152641bd', color, ready ? 1.8 : 1.1);
     icon(kind, bx + 19, y, 18, color, direction);
     if (key) {
-      ctx.fillStyle = WHITE;
+      ctx.fillStyle = PLASMA;
       ctx.font = '700 12px system-ui';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(key, bx + (width + 29) / 2, y);
     }
-  }
-
-  function laneRail(cue, response) {
-    const { W, H } = game;
-    const tile = clamp(W * 0.112, 32, 48);
-    const spacing = tile + 4;
-    const x = W / 2 - spacing * 2;
-    const y = H * 0.817;
-    const own = laneAt(game.player.x);
-    const outer = (spacing * 5 + 12) / 2;
-    rounded(W / 2 - outer, y - 27, outer * 2, 59, 11, WALL, '#a5c9e978');
-    for (let lane = 0; lane < LANE_CENTERS.length; lane++) {
-      const danger = cue.lanes.includes(lane);
-      const color = danger ? cue.color : SAFE;
-      const center = x + spacing * lane;
-      rounded(center - tile / 2, y - 15, tile, 25, 5,
-        danger ? color + (cue.active ? 'ad' : '47') : '#133940', color + (cue.tracking && danger ? '85' : 'd9'));
-      const mark = danger && cue.height === 'low' ? 'jump' :
-        danger && cue.height === 'high' ? 'stayLow' : 'diamond';
-      if (danger && cue.height === 'any') {
-        line([{ x: center - 5, y: y + 3 }, { x: center + 5, y: y - 7 }], color, 2.1);
-        line([{ x: center - 1, y: y + 3 }, { x: center + 9, y: y - 7 }], color, 2.1);
-      } else {
-        icon(mark, center, y - 2, danger ? 14 : 13, color);
-      }
-      if (own === lane) {
-        polygon([{ x: center - 5, y: y - 22 }, { x: center + 5, y: y - 22 }, { x: center, y: y - 17 }]);
-        ctx.fillStyle = WHITE;
-        ctx.fill();
-      }
-      if (response?.lane === lane) rounded(center - tile / 2, y - 15, tile, 25, 5, '#ffffff00', WHITE, 2.2);
-    }
-    const width = outer * 2 - 18;
-    rounded(W / 2 - width / 2, y + 17, width, 4, 2, '#35536c');
-    const fill = width * cueProgress(cue);
-    if (fill > 0.5) rounded(W / 2 - width / 2, y + 17, fill, 4, 2, cue.color);
-    if (cue.beats > 1) {
-      for (let beat = 0; beat < cue.beats; beat++) {
-        const px = W / 2 + (beat - (cue.beats - 1) / 2) * 10;
-        ctx.fillStyle = beat === cue.beat ? WHITE : beat < cue.beat ? cue.color : '#7994ac';
-        ctx.beginPath();
-        ctx.arc(px, y + 27, beat === cue.beat ? 2.5 : 1.65, 0, TAU);
-        ctx.fill();
-      }
-    }
-    return y;
   }
 
   function drawParry(cue, player) {
@@ -250,13 +289,19 @@ export function createBossCues(game, ctx, camera) {
       drawParry(cue, player);
     } else if (cue?.lanes) {
       const response = telegraphResponse(cue, game.player);
-      const rail = laneRail(cue, response);
       if (response) {
         const x = clamp(player.x, 32, game.W - 32);
-        const y = Math.min(player.y - 47, rail - 66);
+        const y = player.y - clamp(player.s * 1.09, 43, 76);
         const ready = response.ready ?? true;
         const color = response.kind === 'jump' && !ready ? '#d5e0ea' : SAFE;
-        badge(response.kind, x, y, color, {
+        if (response.kind === 'side') {
+          const target = project(LANE_CENTERS[response.lane], 0.1, 0.15);
+          const rim = ellipseAt(LANE_CENTERS[response.lane], 0.1, 0.15, 0.64, 0.72);
+          illuminated([...rim, rim[0]], SAFE, SAFE, 1.9);
+          icon('side', target.x, target.y - 12, 19, PLASMA, response.direction);
+          const near = clamp(player.x + response.direction * clamp(player.s * 0.92, 34, 56), 18, game.W - 18);
+          badge('side', near, player.y - 7, SAFE, { direction: response.direction });
+        } else badge(response.kind, x, y, color, {
           direction: response.direction, ready, key: response.kind === 'jump' ? '↑' : undefined
         });
       }

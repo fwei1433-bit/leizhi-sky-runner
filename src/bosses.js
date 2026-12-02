@@ -4,7 +4,7 @@ import { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } from './boss-s
 
 export const BOSSES = Object.freeze({
   5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d',
-    guide: '变道躲避激光或光阵。每套攻击结束后，追到侧面按 F。' },
+    guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
   10: { kind: 'missile', name: '琥珀武装机', hp: 4, color: '#ffbb57',
     guide: '第一发变蓝时按 S 弹反。避开后续攻势，待武装机降温时结算回击。' },
   15: { kind: 'ram', name: '赤翼突击机', hp: 4, color: '#ff7961',
@@ -25,6 +25,31 @@ export const PARRY_WINDOW = 0.49;
 export const PERFECT_PARRY_WINDOW = 0.16;
 export const LASER_PULSES = 6;
 const LASER_LANES = [[0, 2, 4], [1, 3]];
+export const LASER_FLASH_TIME = 0.105;
+const LASER_FULL_SPEED_SHOT = LASER_PULSES * 4 - 1;
+const LASER_BODY_LANES = [1, 2, 3];
+const laserMasks = [];
+for (let bits = 1; bits < 1 << LANE_COUNT; bits++) {
+  const lanes = LANE_CENTERS.map((_, lane) => lane).filter(lane => bits & (1 << lane));
+  if (lanes.length <= 3) laserMasks.push(lanes);
+}
+
+export function laserCadence(fired) {
+  return lerp(2, 0.5, clamp(fired / LASER_FULL_SPEED_SHOT, 0, 1));
+}
+
+export function chooseLaserLanes(previous, fired, random) {
+  const regular = LASER_LANES[fired % LASER_LANES.length];
+  const reachable = mask => LANE_CENTERS.every((_, lane) => previous.includes(lane) ||
+    [lane - 1, lane, lane + 1].some(next => next >= 0 && next < LANE_COUNT && !mask.includes(next)));
+  if (fired < 3 || (reachable(regular) && random() > Math.min(1, (fired - 2) / 7))) return regular;
+  const eligible = laserMasks.filter(mask => {
+    if (mask.length === previous.length && mask.every((lane, i) => lane === previous[i])) return false;
+    // A player in any previous gap can reach a new gap with at most one lane change.
+    return reachable(mask);
+  });
+  return eligible[Math.floor(random() * eligible.length)];
+}
 export const SHOCKWAVE_CLEARANCE = 0.97;
 export const SCOUT_SPEED = 27;
 const SCOUT_REACH = ROW_GAP / 2;
@@ -53,7 +78,7 @@ export function createBoss(number, random = Math.random) {
   return {
     ...spec, maxHp: spec.hp, random, time: 0, phase: 'arrival', age: 0, duration: 2.65,
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
-    salvo: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
+    salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
     scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
@@ -85,8 +110,10 @@ function contiguousLanes(lane, width, random) {
 
 function warnLaser(boss) {
   boss.hitPlayer = false;
-  boss.lanes = LASER_LANES[boss.salvo % 2];
-  phase(boss, 'warning', boss.salvo === 0 ? 0.99 : boss.hp <= 2 ? 0.61 : 0.71);
+  boss.lanes = chooseLaserLanes(boss.salvo > 0 ? boss.lanes : [], boss.laserShots, boss.random);
+  const positions = LASER_BODY_LANES.filter(lane => lane !== boss.weakLane);
+  boss.weakLane = positions[Math.floor(boss.random() * positions.length)];
+  phase(boss, 'warning', laserCadence(boss.laserShots) - LASER_FLASH_TIME);
   return 'warning';
 }
 
@@ -111,7 +138,7 @@ function startRound(boss, player) {
     phase(boss, 'patrol', Infinity);
     return null;
   }
-  if (boss.kind !== 'missile' && boss.round % 3 !== 1) {
+  if (boss.kind === 'ram' && boss.round % 3 !== 1) {
     boss.weakLane = laneAt(player.x);
     return startSpecial(boss, player);
   }
@@ -130,10 +157,7 @@ function nextSpecialBeat(boss, player) {
 }
 
 function startSalvo(boss, player) {
-  if (boss.kind === 'laser') {
-    boss.weakLane = laneAt(player.x);
-    return warnLaser(boss);
-  }
+  if (boss.kind === 'laser') return warnLaser(boss);
   if (boss.kind === 'ram') return warnRam(boss, player);
   boss.lanes = [laneAt(player.x)];
   boss.reflectedHit = false;
@@ -383,23 +407,29 @@ export function ramContactTime(boss) {
   return travel <= 1.5 ? 0 : boss.duration * (1 - 1.5 / travel) ** (1 / 1.45);
 }
 
-function advanceLaneAttack(boss, player, elapsed) {
-  const ram = boss.kind === 'ram';
-  if (ram) boss.z = lerp(boss.fromZ, RAM_END_Z, (clamp(boss.age / boss.duration, 0, 1)) ** 1.45);
-  const contact = !ram || boss.age > ramContactTime(boss);
-  const struck = contact && !boss.hitPlayer && boss.lanes.includes(laneAt(player.x));
+function advanceRam(boss, player, elapsed) {
+  boss.z = lerp(boss.fromZ, RAM_END_Z, clamp(boss.age / boss.duration, 0, 1) ** 1.45);
+  const struck = boss.age > ramContactTime(boss) && !boss.hitPlayer && boss.lanes.includes(laneAt(player.x));
   if (struck) boss.hitPlayer = true;
-  let transition = null;
-  if (elapsed) {
-    boss.salvo++;
-    if (ram) {
-      phase(boss, 'shockwave', boss.hp <= 2 ? 0.83 : 0.96);
-      transition = 'shockWarning';
-    } else {
-      transition = boss.salvo < LASER_PULSES ? warnLaser(boss) : finishAssault(boss);
-    }
-  }
-  return struck ? (ram ? 'ramCollision' : 'laserCollision') : transition;
+  if (elapsed) phase(boss, 'shockwave', boss.hp <= 2 ? 0.83 : 0.96);
+  return struck ? 'ramCollision' : elapsed ? 'shockWarning' : null;
+}
+
+function fireLaser(boss, player) {
+  const overflow = boss.age - boss.duration;
+  phase(boss, 'attack', LASER_FLASH_TIME);
+  boss.age = Math.min(overflow, LASER_FLASH_TIME * 0.5);
+  boss.laserShots++;
+  boss.hitPlayer = boss.lanes.includes(laneAt(player.x));
+  return boss.hitPlayer ? 'laserCollision' : 'fire';
+}
+
+function finishLaser(boss) {
+  if (++boss.salvo >= LASER_PULSES) return finishAssault(boss);
+  const overflow = boss.age - boss.duration;
+  const event = warnLaser(boss);
+  boss.age = overflow;
+  return event;
 }
 
 export function advanceBoss(boss, dt, player, forwardSpeed) {
@@ -409,9 +439,11 @@ export function advanceBoss(boss, dt, player, forwardSpeed) {
   const easing = easeInOutCubic(clamp(boss.age / boss.duration, 0, 1));
   if (boss.kind === 'carrier') {
     boss.x = Math.sin(boss.time * 0.53) * LANE_WIDTH * 0.82;
-  } else if (boss.phase === 'warning' || boss.phase === 'attack') {
-    const aim = boss.kind === 'ram' ? attackCenter(boss) :
-      LANE_CENTERS[boss.kind === 'laser' ? boss.weakLane : boss.lanes[0]] * (boss.kind === 'missile' ? 0.55 : 1);
+  } else if (boss.kind === 'laser' && boss.phase === 'warning') {
+    boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 6.8, dt);
+    if (elapsed) boss.x = LANE_CENTERS[boss.weakLane];
+  } else if (boss.kind !== 'laser' && (boss.phase === 'warning' || boss.phase === 'attack')) {
+    const aim = boss.kind === 'ram' ? attackCenter(boss) : LANE_CENTERS[boss.lanes[0]] * 0.55;
     boss.x = damp(boss.x, aim, 6, dt);
   }
 
@@ -439,15 +471,16 @@ export function advanceBoss(boss, dt, player, forwardSpeed) {
       return startRound(boss, player);
     case 'warning':
       if (!elapsed) return null;
+      if (boss.kind === 'laser') return fireLaser(boss, player);
       if (boss.kind === 'missile') {
         boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
         phase(boss, 'inbound', 1.40);
       } else {
-        const flashTime = boss.kind === 'laser' ? 0.31 : boss.hp <= 2 ? 0.71 : 0.80;
+        const flashTime = boss.hp <= 2 ? 0.71 : 0.80;
         phase(boss, 'attack', flashTime);
       }
       return 'fire';
-    case 'attack': return advanceLaneAttack(boss, player, elapsed);
+    case 'attack': return boss.kind === 'laser' ? elapsed ? finishLaser(boss) : null : advanceRam(boss, player, elapsed);
     case 'shockwave': {
       if (!elapsed) return null;
       const struck = (player.y ?? 0) < SHOCKWAVE_CLEARANCE;

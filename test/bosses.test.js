@@ -26,7 +26,7 @@ function evadeSpecial(boss, player) {
 
 test('each new manoeuvre has a valid response and its own impact cue', () => {
   const names = new Set();
-  for (const kind of ['laser','missile','ram','carrier']) for (let sequence=0;sequence<2;sequence++) {
+  for (const kind of ['missile','ram','carrier']) for (let sequence=0;sequence<2;sequence++) {
     for (let origin=0;origin<5;origin++) {
       const s = makeSpecial(kind, sequence, origin);
       names.add(s.key);
@@ -38,7 +38,7 @@ test('each new manoeuvre has a valid response and its own impact cue', () => {
       }
     }
   }
-  assert.equal(names.size,8);
+  assert.equal(names.size,6);
 });
 
 function avoidLanes(boss, player) {
@@ -50,7 +50,7 @@ function avoidLanes(boss, player) {
 
 function reachWeakness(boss, player, speed) {
   const attacks = new Set();
-  for (let i = 0; i < 440; i++) {
+  for (let i = 0; i < 850; i++) {
     if (boss.phase === 'vulnerable') {
       player.y = 0;
       return attacks;
@@ -94,24 +94,26 @@ test('laser and charge leave a safe lane and take damage only from a correctly t
       assert.equal(boss.hp, hp - 1);
     }
     assert.equal(boss.phase, 'victory');
-    assert.deepEqual(patterns, level === 5 ? ['laser', 'iris', 'lattice', 'laser'] : ['ram', 'pincer', 'wake', 'ram']);
+    assert.deepEqual(patterns, level === 5 ? ['laser', 'laser', 'laser', 'laser'] : ['ram', 'pincer', 'wake', 'ram']);
   }
 });
 
-test('all six laser pulses alternate lanes, then the fighter slows down even if a pulse hit', () => {
-  const boss = createBoss(5, () => 0.5);
+test('laser opens with readable alternating lanes, then varies the mask and slows after six shots', () => {
+  const boss = createBoss(5, () => 0.17);
   const player = { x: 0, y: 2 };
   const speed = flightSpeed(getLevel(5), 60);
   const pulses = [];
   let collisions = 0;
-  for (let i = 0; i < 620 && boss.phase !== 'vulnerable'; i++) {
+  for (let i = 0; i < 850 && boss.phase !== 'vulnerable'; i++) {
     if (boss.phase === 'warning' && !pulses[boss.salvo]) {
       pulses.push(boss.lanes);
       if (boss.salvo !== 0) avoidLanes(boss, player);
     }
     if (advanceBoss(boss, step, player, speed) === 'laserCollision') collisions++;
   }
-  assert.deepEqual(pulses, [[0, 2, 4], [1, 3], [0, 2, 4], [1, 3], [0, 2, 4], [1, 3]]);
+  assert.deepEqual(pulses.slice(0, 3), [[0, 2, 4], [1, 3], [0, 2, 4]]);
+  assert.equal(pulses.length, 6);
+  assert.ok(new Set(pulses.map(mask => mask.join(','))).size > 2);
   assert.equal(collisions, 1);
   assert.equal(boss.phase, 'vulnerable');
   assert.match(bossPrompt(boss, player).text, /从侧面追近/);
@@ -165,7 +167,7 @@ test('same-lane contact damages the player and matching speed prevents the boss 
   const closeZ = boss.z;
   advanceBoss(boss, 0.16, player, speed);
   assert.ok(boss.z - closeZ > 20, 'the recovered boss should fly away quickly');
-  advanceUntil(boss, player, () => boss.phase === 'specialWarn', speed);
+  advanceUntil(boss, player, () => boss.phase === 'warning', speed);
   assert.equal(boss.hp, boss.maxHp);
 });
 

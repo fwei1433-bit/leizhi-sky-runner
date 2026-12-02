@@ -9,8 +9,6 @@ const hits = {
   bodyCollision: ['靠近时与机身相撞','triangle',315,-232,0.21,'highpass',1240],
   carrierCollision: ['被运输机甲板炮击中','sawtooth',700,-620,0.43,'bandpass',1380],
   scoutCollision: ['与侦察机正面相撞','square',390,-326,0.32,'highpass',2070],
-  irisCollision: ['被折射光闸切中','sine',1620,-1120,0.31,'highpass',3700],
-  latticeCollision: ['撞上立体光栅','triangle',830,670,0.23,'bandpass',2410],
   boomerangCollision: ['被回旋弹擦中','sawtooth',385,530,0.28,'bandpass',990],
   minesCollision: ['触发磁吸雷','sine',118,-82,0.53,'lowpass',702],
   pincerCollision: ['机翼夹击','square',183,-88,0.23,'bandpass',540],
