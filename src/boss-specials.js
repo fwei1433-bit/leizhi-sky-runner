@@ -31,7 +31,10 @@ export function setSpecialBeat(special, lane) {
   }
 }
 
+export const LOW_SPECIAL_CLEARANCE = 0.96;
+export const HIGH_SPECIAL_CLEARANCE = 0.68;
+
 export function specialConnects(special, lane, altitude) {
   return special.lanes.includes(lane) && (special.height === 'any' ||
-    (special.height === 'low' ? altitude < 0.96 : altitude > 0.68));
+    (special.height === 'low' ? altitude < LOW_SPECIAL_CLEARANCE : altitude > HIGH_SPECIAL_CLEARANCE));
 }

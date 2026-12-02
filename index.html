@@ -79,9 +79,9 @@
 <section id="bossHud" class="boss-hud" aria-label="Boss 战状态" hidden>
   <div class="boss-heading"><strong id="bossName"></strong><span id="bossHp"></span></div>
   <div class="boss-meter" id="bossMeter" aria-hidden="true"></div>
-  <p id="bossPrompt"></p>
-  <div id="bossCharge" class="boss-charge" hidden><span>充能</span><progress id="bossChargeMeter" max="1" aria-label="Boss 充能"></progress></div>
-  <span id="bossParts" class="boss-parts" hidden></span>
+  <p id="bossPrompt" class="boss-status-text" role="status"></p>
+  <div id="bossCharge" class="boss-charge" hidden><progress id="bossChargeMeter" max="1" aria-label="Boss 充能"></progress></div>
+  <div id="bossParts" class="boss-parts" role="img" hidden><i></i><i></i><i></i></div>
 </section>
 <button class="boss-action" id="bossAction" type="button" hidden>
   <span id="bossActionLabel"></span><kbd id="bossActionKey"></kbd>

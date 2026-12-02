@@ -20,12 +20,13 @@ const ELBOW_REQUIRED_TIME = ELBOW_IMPACT_TIME + 0.05;
 const FAR_Z = 34;
 const FORMATION_Z = 0.26;
 const ELBOW_Z = 0.74;
-const RAM_END_Z = 8.8;
-const PARRY_WINDOW = 0.49;
-const LASER_PULSES = 6;
+export const RAM_END_Z = 8.8;
+export const PARRY_WINDOW = 0.49;
+export const PERFECT_PARRY_WINDOW = 0.16;
+export const LASER_PULSES = 6;
 const LASER_LANES = [[0, 2, 4], [1, 3]];
-const SHOCKWAVE_CLEARANCE = 0.97;
-const SCOUT_SPEED = 27;
+export const SHOCKWAVE_CLEARANCE = 0.97;
+export const SCOUT_SPEED = 27;
 const SCOUT_REACH = ROW_GAP / 2;
 const SCOUT_FORMATIONS = [[0, 2], [0, 3], [0, 4], [1, 3], [1, 4], [2, 4]];
 const CARRIER_IMPACT_TIME = 1.22;
@@ -67,7 +68,7 @@ function phase(boss, name, duration) {
   boss.fromZ = boss.z;
 }
 
-function laneAt(x) {
+export function laneAt(x) {
   return clamp(Math.round(x / LANE_WIDTH + (LANE_COUNT - 1) / 2), 0, LANE_COUNT - 1);
 }
 
@@ -179,7 +180,7 @@ export function bossCanMelee(boss, player) {
     isAlongside(boss, player);
 }
 
-function carrierCanLaunch(boss) {
+export function carrierCanLaunch(boss) {
   return boss.phase === 'carrierWeak' && boss.parts >= 3 && !boss.missile && boss.age < boss.duration;
 }
 
@@ -202,7 +203,7 @@ export function bossParry(boss, player) {
     return 'early';
   }
   boss.parryAt = boss.time;
-  boss.perfectParry = boss.duration - boss.age <= 0.16;
+  boss.perfectParry = boss.duration - boss.age <= PERFECT_PARRY_WINDOW;
   boss.missile = { kind: 'reflected', originX: player.x, x: player.x, z: 0, age: 0, duration: 0.56 };
   phase(boss, 'reflecting', 0.56);
   return 'parry';
@@ -377,10 +378,15 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
   return stillBeside ? hitBoss(boss) : 'elbowMiss';
 }
 
+export function ramContactTime(boss) {
+  const travel = Math.max(0, boss.fromZ - RAM_END_Z);
+  return travel <= 1.5 ? 0 : boss.duration * (1 - 1.5 / travel) ** (1 / 1.45);
+}
+
 function advanceLaneAttack(boss, player, elapsed) {
   const ram = boss.kind === 'ram';
   if (ram) boss.z = lerp(boss.fromZ, RAM_END_Z, (clamp(boss.age / boss.duration, 0, 1)) ** 1.45);
-  const contact = !ram || boss.z < RAM_END_Z + 1.5;
+  const contact = !ram || boss.age > ramContactTime(boss);
   const struck = contact && !boss.hitPlayer && boss.lanes.includes(laneAt(player.x));
   if (struck) boss.hitPlayer = true;
   let transition = null;
@@ -527,7 +533,7 @@ export function bossPrompt(boss, player) {
   }
   if (state === 'inbound') {
     const ready = bossCanParry(boss);
-    return { text: boss.time < boss.earlyUntil ? '稍早了，等蓝光' : ready ? (boss.duration - boss.age <= 0.16 ? '金环 · 完美弹反！' : '蓝环 · 可以弹反') : '等锁定框变蓝',
+    return { text: boss.time < boss.earlyUntil ? '稍早了，等蓝光' : ready ? (boss.duration - boss.age <= PERFECT_PARRY_WINDOW ? '金环 · 完美弹反！' : '蓝环 · 可以弹反') : '等锁定框变蓝',
       action: '弹反', key: 'S', ready };
   }
   if (state === 'reflecting') return { text: (boss.perfectParry ? '完美弹反 · 双倍回击' : '弹反成功') + ' · 准备变道' };

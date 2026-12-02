@@ -1,3 +1,5 @@
+import { createBossCues } from './boss-cues.js';
+import { bossTelegraph, cueProgress } from './boss-telegraph.js';
 import { LANE_CENTERS, LANE_WIDTH } from './config.js';
 import { TAU, clamp, easeInOutCubic, lerp } from './math.js';
 import { bossCanElbowScout, bossCanMelee, bossCanParry } from './bosses.js';
@@ -206,6 +208,7 @@ export function meleeWingPoint(kind, x, z, direction) {
 export function createBossScene(game, ctx, camera) {
   const { project, getPlayerScreen } = camera;
   const renderer = createShowcaseRenderer();
+  const cues = createBossCues(game, ctx, camera);
 
   function drawAircraft(kind, x, y, z, bank, width = 1, yaw = 0) {
     const sine = Math.sin(bank), cosine = Math.cos(bank);
@@ -250,17 +253,12 @@ export function createBossScene(game, ctx, camera) {
   function drawHazard(boss) {
     const firing = boss.phase === 'attack';
     const ram = boss.kind === 'ram';
-    if (!(firing || boss.phase === 'warning') || (!ram && boss.kind !== 'laser')) return;
+    if (!firing || (!ram && boss.kind !== 'laser')) return;
     const far = ram ? 36 : boss.z + 1;
-    const pulse = 0.5 + 0.5 * Math.sin(boss.age * 10 + boss.age ** 2 * 8);
     ctx.lineDashOffset = -boss.time * 35;
     if (ram) {
-      laneBand(boss.lanes[0], boss.lanes.at(-1), -4.5, far,
-        firing ? '#ff882c61' : 'rgba(255,136,44,' + (0.13 + pulse * 0.20) + ')', '#ffe0a9', [8, 6]);
-      if (firing) {
-        const front = boss.z - 10.3;
-        laneBand(boss.lanes[0], boss.lanes.at(-1), front - 1.1, front + 1.9, '#ffbd5c88', '#fff0bf');
-      }
+      const front = Math.max(0, boss.z - 10.3);
+      laneBand(boss.lanes[0], boss.lanes.at(-1), front - 1.1, front + 1.9, '#ffbd5c66', '#fff0bf');
       for (let z = 1 - boss.age * 13 % 6; z < far - 2; z += 6) {
         for (const lane of boss.lanes) {
           const x = LANE_CENTERS[lane];
@@ -270,11 +268,6 @@ export function createBossScene(game, ctx, camera) {
         }
       }
     } else {
-      for (const lane of boss.lanes) {
-        laneBand(lane, lane, -4.5, far,
-          firing ? '#ff337b6e' : 'rgba(255,51,123,' + (0.18 + pulse * 0.20) + ')', '#ffb9d5', firing ? [] : [9, 6]);
-      }
-      if (!firing) return;
       ctx.lineCap = 'round';
       for (const lane of boss.lanes) {
         const x = LANE_CENTERS[lane];
@@ -308,16 +301,6 @@ export function createBossScene(game, ctx, camera) {
     ctx.lineWidth = urgent ? 5 : 3;
     ctx.stroke();
     ctx.shadowBlur = 0;
-    if (urgent) {
-      const p = getPlayerScreen();
-      for (let i = 0; i < 2; i++) {
-        const y = p.y - p.s * (0.92 + i * 0.19);
-        path([{x: p.x - 9, y: y + 7}, {x: p.x, y}, {x: p.x + 9, y: y + 7}]);
-        ctx.strokeStyle = '#fff4c8';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-      }
-    }
   }
 
   function drawCarrierStrike(boss) {
@@ -325,11 +308,7 @@ export function createBossScene(game, ctx, camera) {
     if (!strike) return;
     const { lanes, firing } = strike;
     const phase = clamp((boss.time - strike.warnedAt) / (strike.impactAt - strike.warnedAt), 0, 1);
-    const alpha = 0.24 + 0.29 * phase;
-    ctx.lineDashOffset = -boss.time * 27;
     for (const lane of lanes) {
-      laneBand(lane, lane, -4.5, boss.z, firing ? '#aa59ff99' : 'rgba(163,78,243,' + alpha + ')',
-        firing ? '#f4dfff' : '#e6bcff', firing ? [] : [5, 7]);
       const x = LANE_CENTERS[lane];
       const depth = firing ? 0 : 14 * (1 - phase ** 3);
       const p = project(x, 0.11, depth);
@@ -442,7 +421,6 @@ export function createBossScene(game, ctx, camera) {
       const color = locked ? '#ff735e' : '#ffb088';
       for (const lane of boss.lanes) {
         const x = LANE_CENTERS[lane];
-        laneBand(lane, lane, -3, z + 1, locked ? '#ff574d48' : '#ff886e2b', color, locked ? [] : [4, 7]);
         const marker = project(x, 0.09, 0);
         const r = Math.max(6, marker.s * 0.27);
         ctx.strokeStyle = color;
@@ -461,12 +439,6 @@ export function createBossScene(game, ctx, camera) {
     const remaining = boss.duration - boss.age;
     const color = incoming && !parry ? '#ffb654' : incoming && remaining <= 0.16 ? '#ffdc70' : '#7cefff';
     drawRocket(missile.x, 0.94, missile.z, missile.x, missile.z + (incoming ? 7.5 : -7.5), color);
-    if (incoming) {
-      const player = getPlayerScreen();
-      drawBrackets(player, player.s * (parry ? 0.90 : 0.87 + 0.1 * Math.sin(boss.age * 13)), color);
-      const radius = player.s * (0.66 + remaining * 0.74);
-      outline(player.x,player.y,radius,radius*0.75,color,parry ? 2.8 : 1.6,[9,4],-boss.age);
-    }
   }
 
   function drawSalvage(boss) {
@@ -497,6 +469,8 @@ export function createBossScene(game, ctx, camera) {
   function draw() {
     const boss = game.boss;
     ctx.save();
+    const cue = bossTelegraph(boss);
+    cues.world(boss, cue);
     drawHazard(boss);
     drawShockwave(boss);
     drawCarrierStrike(boss);
@@ -538,8 +512,8 @@ export function createBossScene(game, ctx, camera) {
       outline(point.x, point.y, point.s * (4.15 + pulse * 0.22), point.s * 1.15,
         '#ffd994', 2, [5, 6], 0);
       ctx.globalAlpha = 1;
-    } else if (boss.phase === 'warning' && boss.kind === 'missile') {
-      drawBrackets(getPlayerScreen(), getPlayerScreen().s * 0.93, '#ffc774');
+    } else if (cue) {
+      drawSourceCharge(boss, cue, point);
     }
     const hit = 1 - (boss.time - boss.hitAt) / 0.42;
     if (hit > 0) {
@@ -584,6 +558,35 @@ export function createBossScene(game, ctx, camera) {
     ctx.restore();
   }
 
+  function drawSourceCharge(boss, cue, point) {
+    if (boss.phase === 'inbound' || boss.phase === 'dodge' || cue.symbol === 'scout') return;
+    const mount = project(boss.x, 1.02, boss.z - 1.75);
+    const power = cueProgress(cue);
+    const color = cue.color ?? '#ffd38b';
+    const radius = clamp(point.s * (boss.kind === 'carrier' ? 0.68 : 0.48), 8, 34);
+    const offsets = boss.kind === 'carrier' ? [-1, 0, 1] : boss.kind === 'laser' ? [-1, 1] : [0];
+    ctx.save();
+    for (const side of offsets) {
+      const x = mount.x + side * radius * 1.7;
+      ctx.beginPath();
+      ctx.arc(x, mount.y, radius * 0.67, 0, TAU);
+      ctx.fillStyle = '#101e31e0';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, mount.y, radius * 0.67, -Math.PI / 2, TAU * Math.max(0.07, power) - Math.PI / 2);
+      ctx.strokeStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 9;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, mount.y, radius * (0.16 + power * 0.17), 0, TAU);
+      ctx.fillStyle = power > 0.8 ? '#fff4ed' : color;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawSpecial(boss) {
     const s = boss.special, info = SPECIALS[s.key];
     const firing = boss.phase === 'specialFire';
@@ -593,8 +596,7 @@ export function createBossScene(game, ctx, camera) {
     ctx.save();
     for (const lane of s.lanes) {
       const x = LANE_CENTERS[lane];
-      laneBand(lane, lane, -2, 30, info.color + (firing ? '66' : '2a'), info.color, firing ? [] : [4,9]);
-      const p = project(x, s.height === 'high' ? 1.9 : 0.62, z);
+      const p = project(x, s.height === 'high' ? 1.2 : s.height === 'low' ? 0.35 : 0.72, z);
       const r = p.s * (firing ? 0.7 + t * 0.64 : 0.30 + progress * 0.27);
       ctx.strokeStyle = info.color; ctx.lineWidth = firing ? 3.6 : 2.2;
       ctx.shadowColor = info.color; ctx.shadowBlur = firing ? 14 : 6;
@@ -622,5 +624,5 @@ export function createBossScene(game, ctx, camera) {
     ctx.restore();
   }
 
-  return draw;
+  return { draw, drawCueOverlay: () => cues.screen(game.boss) };
 }

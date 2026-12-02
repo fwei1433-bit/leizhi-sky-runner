@@ -571,13 +571,17 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"]):not(.hidden
 .boss-meter{display:flex;gap:4px;height:7px;margin:7px 0 6px}
 .boss-meter span{flex:1;border-radius:5px;background:#071521;transition:background .24s ease}
 .boss-meter .filled{background:var(--boss-color)}
-.boss-hud p{font-size:13px;line-height:1.4;margin:0;color:#e5f5ff}
+.boss-status-text{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .boss-charge{display:flex;align-items:center;gap:8px;margin-top:6px;color:#ffdba4;font-size:11px}
 .boss-charge progress{flex:1;min-width:0;height:5px;appearance:none;border:0;border-radius:5px;background:#071521}
 .boss-charge progress::-webkit-progress-bar{background:#071521;border-radius:5px}
 .boss-charge progress::-webkit-progress-value{background:#ffbc72;border-radius:5px}
 .boss-charge progress::-moz-progress-bar{background:#ffbc72;border-radius:5px}
-.boss-parts{display:inline-block;margin-top:5px;color:#92f9e5;font-size:13px;font-weight:800}
+.boss-parts:not([hidden]){display:flex;justify-content:center;gap:14px;margin:12px 0 5px}
+.boss-parts i{width:10px;height:10px;transform:rotate(45deg);border:1px solid #8be1d6;background:#16384a}
+.boss-parts[data-count="1"] i:first-child,.boss-parts[data-count="2"] i:nth-child(-n+2),.boss-parts[data-count="3"] i{
+  background:#92f9e5;box-shadow:0 0 8px #8cfde5aa
+}
 .boss-action{
   position:fixed;z-index:6;left:50%;bottom:38px;transform:translateX(-50%);
   border:1px solid #d9fffb;border-radius:14px;background:#b2faed;color:#0b3146;

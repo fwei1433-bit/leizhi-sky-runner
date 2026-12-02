@@ -18,7 +18,7 @@ import { drawPilotElbow } from './pilot-elbow.js';
 export function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
   const terrain = createLandRenderer(game, camera);
-  const drawBossBattle = createBossScene(game, ctx, camera);
+  const { draw: drawBossBattle, drawCueOverlay } = createBossScene(game, ctx, camera);
   const drawPanorama = createPanorama(game, ctx, project);
   const mistCanvas = document.createElement('canvas');
   const mistContext = mistCanvas.getContext('2d');
@@ -1740,6 +1740,7 @@ export function createScene(game, ctx, camera) {
     drawStormVeil();
     drawSpeedLines();
     drawScreenOverlay();
+    if (game.boss && game.state === STATE.PLAYING) drawCueOverlay();
   }
 
   return { buildBackground, drawDecorativeCloud, render };

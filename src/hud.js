@@ -87,7 +87,11 @@ export function createHud(game, dom) {
     dom.bossCharge.hidden = prompt.charge === undefined;
     if (!dom.bossCharge.hidden) dom.bossChargeMeter.value = prompt.charge;
     dom.bossParts.hidden = boss.kind !== 'carrier';
-    dom.bossParts.textContent = '零件 ' + boss.parts + ' / 3';
+    if (!dom.bossParts.hidden) {
+      const count = Math.min(3, boss.parts);
+      dom.bossParts.dataset.count = count;
+      dom.bossParts.setAttribute('aria-label', '零件 ' + count + ' / 3');
+    }
     dom.bossAction.hidden = !prompt.action;
     if (prompt.action) {
       dom.bossAction.dataset.ready = String(prompt.ready ?? true);
