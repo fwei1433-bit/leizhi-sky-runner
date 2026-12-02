@@ -233,6 +233,9 @@ export function createAudio(dom) {
       crashSource = null;
     },
 
+    elbow() {
+      this.noise(0.23, 0.055, 620, 'bandpass');
+    },
     hit() {
       this.noise(0.24, 0.12, 660, 'bandpass');
       this.tone(145, 0.25, 'sawtooth', 0.065, -75);

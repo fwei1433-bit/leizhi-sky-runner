@@ -109,7 +109,7 @@ export function createTrack(difficulty, random = Math.random, level = null) {
       const openCenter = clamp(route, 1, LANE_COUNT - 2);
       const outer = LANES.filter(lane => Math.abs(lane - openCenter) > 1);
       if (outer.every(lane => cloudRuns[lane] < MAX_CLOUD_RUN)) {
-        row.cells[route] = { type: 'bird', lane: route, seed: random() };
+        row.cells[route] = createBirdCell(route, random);
         for (const lane of outer) row.cells[lane] = cloud(lane);
         lastBirdWz = row.wz;
         return;
@@ -213,6 +213,10 @@ export function createTrack(difficulty, random = Math.random, level = null) {
   }
 
   return { advance };
+}
+
+export function createBirdCell(lane, random = Math.random) {
+  return { type: 'bird', lane, seed: random() };
 }
 
 export function birdDirection(lane, playerX, random = Math.random) {

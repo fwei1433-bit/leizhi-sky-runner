@@ -476,7 +476,7 @@ export function createScene(game, ctx, camera) {
 
   }
 
-  function drawRowObjects() {
+  function drawRowObjects(near = -Infinity, far = Infinity) {
     const objects = [];
     for (const row of game.rows) {
       const z = row.wz - game.distance;
@@ -505,6 +505,7 @@ export function createScene(game, ctx, camera) {
 
     objects.sort((a, b) => b.z - a.z);
     for (const object of objects) {
+      if (object.z < near || object.z >= far) continue;
       if (object.kind === 'cloud') drawCloudObject(object.cell, object.z);
       else if (object.kind === 'coin') drawCoin(object.coin, object.z);
       else if (object.kind === 'item') drawItem(object.item, object.z);
@@ -1576,8 +1577,11 @@ export function createScene(game, ctx, camera) {
   }
 
   function drawBirdWarning() {
-    if (!game.birdWarning || (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED)) return;
-    const { row, cell } = game.birdWarning;
+    if (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED) return;
+    for (const warning of game.birdWarnings) drawBirdWarningTile(warning);
+  }
+
+  function drawBirdWarningTile({ row, cell }) {
     const z = row.wz - game.distance;
     const target = birdAt(cell, 0).x;
     if (cell.shattered || z < 0 || Math.abs(target) > TRACK_HALF) return;
@@ -1589,7 +1593,7 @@ export function createScene(game, ctx, camera) {
     ctx.strokeStyle = 'rgba(250,107,125,' + lerp(0.60, 0.76, urgency) + ')';
     ctx.lineCap = 'round';
     ctx.setLineDash([dash, dash * 0.66]);
-    ctx.lineDashOffset = -game.runSeconds * 124;
+    ctx.lineDashOffset = -(game.boss?.time ?? game.runSeconds) * 124;
     ctx.beginPath();
     // Inset the outline slightly from the edges of the destination tile.
     for (const [side, depth] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -1721,8 +1725,15 @@ export function createScene(game, ctx, camera) {
       drawParticles();
     } else {
       drawTrack();
-      if (game.boss) drawBossBattle();
-      else {
+      if (game.boss) {
+        const king = game.boss.kind === 'birdKing';
+        if (king) drawRowObjects(game.boss.z);
+        drawBossBattle();
+        if (king) {
+          drawRowObjects(-Infinity, game.boss.z);
+          drawBirdWarning();
+        }
+      } else {
         drawFinishZone();
         drawRowObjects();
         drawBirdWarning();

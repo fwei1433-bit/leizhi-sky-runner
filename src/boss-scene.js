@@ -1,3 +1,4 @@
+import { drawBirdKing, drawKingWind } from './bird-king-art.js';
 import { createBossCues } from './boss-cues.js';
 import { bossTelegraph, cueProgress } from './boss-telegraph.js';
 import { LANE_CENTERS, LANE_WIDTH } from './config.js';
@@ -11,7 +12,6 @@ const navy = [35, 55, 73, 0.38];
 const glass = [45, 101, 126, 0.95];
 const pink = [251, 69, 153, 0.75];
 const amber = [251, 163, 58, 0.6];
-const vermilion = [230, 73, 49, 0.47];
 const teal = [50, 204, 185, 0.65];
 
 function vertex(position, normal) {
@@ -122,17 +122,6 @@ function makeAircraft(kind) {
       }
     }
     for (let i=0;i<4;i++) wing(triangles, [[0.58,0.03+i*0.19],[0.88,0.16+i*0.19],[0.82,0.24+i*0.19],[0.55,0.13+i*0.19]],0.04,metal,0.37);
-  } else if (kind === 'ram') {
-    hull(triangles, [[-1.82, 0, 0], [-1.15, 0.87, 0.44], [0.28, 1.0, 0.62],
-      [1.43, 0.72, 0.42], [2, 0, 0]], vermilion);
-    canopy(triangles, -0.36, 0.55, 0.46, 1.48);
-    wing(triangles, [[0.34, -1.22], [2.38, -0.72, 0.02], [3.72, 0.24, 0.45], [3.22, 1.52, 0.31],
-      [0.55, 1.26]], 0.32, vermilion, 0.08);
-    wing(triangles, [[2.38, -0.72, 0.054], [3.72, 0.24, 0.49], [3.22, 1.52, 0.36], [2.91, 1.18, 0.23]], 0.08, amber, 0.08);
-    for (const x of [-1.53, 1.53]) engine(triangles, x, -0.08, 0.46, 0.45, navy, 2.25);
-    wing(triangles, [[0.52,-1.23],[1.85,-0.83,0.18],[1.48,0.06,0.23],[0.53,-0.19]],0.13,metal,0.29);
-    for (let i=0;i<3;i++) wing(triangles, [[1.82+i*0.33,-0.5+i*0.16],[2.01+i*0.33,-0.44+i*0.16],[1.78+i*0.33,0.53+i*0.17]],0.07,navy,0.34+i*0.07);
-    wing(triangles, [[0.34,0.79],[0.84,1.23,0.75],[0.94,1.81,0.84],[0.44,1.41]],0.11,vermilion,0.38);
   } else if (kind === 'carrier') {
     hull(triangles, [[-3.15, 0, 0], [-2.79, 0.67, 0.5], [-2.13, 0.98, 0.8], [0.26, 1.13, 0.89],
       [2.03, 0.91, 0.61], [3.22, 0.26, 0.32, 0.36], [3.64, 0, 0, 0.45]], metal);
@@ -166,11 +155,6 @@ function makeAircraft(kind) {
         hull(triangles,[[z-0.08,0,0],[z,0.08,0.06],[z+0.08,0,0]],amber,side*1.54,0.33);
       }
     }
-  } else if (kind === 'ram') {
-    for (const side of [-1,1]) {
-      hull(triangles,[[-1.69,0,0,0.29],[-1.58,0.11,0.13,0.22],[-1.40,0.21,0.21,0.17],
-        [-1.14,0.25,0.19,0.13],[-0.77,0.17,0.13],[-0.68,0,0]],amber,side*0.66,0.24);
-    }
   } else if (kind === 'carrier' || kind === 'scout') {
     const size=kind==='carrier'?1:0.36;
     for (let i=0;i<3;i++) {
@@ -179,9 +163,9 @@ function makeAircraft(kind) {
         0,(kind==='carrier'?1.22:0.23)-i*0.012*size);
     }
   }
-  const nose = { laser: -1.40, missile: -1.33, ram: -1.19, carrier: -2.63, scout: -0.63 }[kind];
-  const scale = { laser: 0.85, missile: 1.03, ram: 1.24, carrier: 1.46, scout: 0.47 }[kind];
-  const enamel = { laser: pink, missile: amber, ram: vermilion, carrier: teal, scout: teal }[kind];
+  const nose = { laser: -1.40, missile: -1.33, carrier: -2.63, scout: -0.63 }[kind];
+  const scale = { laser: 0.85, missile: 1.03, carrier: 1.46, scout: 0.47 }[kind];
+  const enamel = { laser: pink, missile: amber, carrier: teal, scout: teal }[kind];
   for (const side of [-1, 1]) {
     const x = side * scale * 0.32, y = scale * 0.26;
     const pod = (offset, radius, material, lift = 0, shift = 0) => {
@@ -198,11 +182,12 @@ function makeAircraft(kind) {
   return { triangles };
 }
 
-const aircraft = Object.fromEntries(['laser', 'missile', 'ram', 'carrier', 'scout']
+const aircraft = Object.fromEntries(['laser', 'missile', 'carrier', 'scout']
   .map(kind => [kind, makeAircraft(kind)]));
 
 export function meleeWingPoint(kind, x, z, direction) {
-  return [x - direction * 1.93, kind === 'ram' ? 1.11 : 0.94, z - (kind === 'ram' ? 0.24 : 0.87)];
+  if (kind === 'birdKing') return [x - direction * 2, 0.84, z - 0.14];
+  return [x - direction * 1.93, 0.94, z - 0.87];
 }
 
 export function createBossScene(game, ctx, camera) {
@@ -244,20 +229,6 @@ export function createBossScene(game, ctx, camera) {
 
   function drawHazard(boss, pose) {
     if (boss.phase !== 'attack') return;
-    if (boss.kind === 'ram') {
-      const center = (LANE_CENTERS[boss.lanes[0]] + LANE_CENTERS[boss.lanes.at(-1)]) / 2;
-      const width = LANE_WIDTH * boss.lanes.length * 0.5;
-      for (let i = 0; i < 3; i++) {
-        const z = boss.z - (i + 1) * 1.65;
-        const tips = [project(center - width, 0.75, z + 1.8), project(center, 0.74, z),
-          project(center + width, 0.75, z + 1.8)];
-        path(tips);
-        ctx.strokeStyle = i === 0 ? '#ffecbc' : '#ffc37381';
-        ctx.lineWidth = 3 - i * 0.45;
-        ctx.stroke();
-      }
-      return;
-    }
     if (boss.kind !== 'laser') return;
     const flash = Math.max(0, 1 - boss.age / boss.duration);
     ctx.save();
@@ -565,6 +536,7 @@ export function createBossScene(game, ctx, camera) {
     const cue = bossTelegraph(boss);
     cues.world(cue);
     drawCarrierStrike(boss);
+    if (boss.kind === 'birdKing') drawKingWind(ctx, boss, project);
     if (boss.special) drawSpecial(boss);
     const weak = boss.phase === 'vulnerable';
     const escaping = boss.phase === 'breakaway';
@@ -583,16 +555,15 @@ export function createBossScene(game, ctx, camera) {
       ? clamp(1 - (boss.time - boss.hitAt) * 3.9, 0, 1) ** 2 * (boss.elbow?.direction ?? 0) * 0.32 : 0;
     const bank = won ? -boss.age + recoil : boss.phase === 'attack' ? 0 :
       Math.sin(boss.time * 2.6) * 0.055 + Math.sin(turn * Math.PI) * side * 0.38 + recoil;
-    const ram = boss.kind === 'ram';
-    const width = ram && boss.phase === 'attack' ? boss.lanes.length * LANE_WIDTH / 7.44 :
-      lerp(1, ram ? 0.52 : 0.75, turn);
+    const width = lerp(1, 0.75, turn);
     const yaw = boss.kind === 'carrier' ? Math.PI : turn * side * Math.PI;
     const pose = aircraftPose(boss.x, y, boss.z, bank, width, yaw);
     const mount = vertex => project(...pose(vertex));
     drawHazard(boss, pose);
     if (escaping) drawBreakaway(boss, y);
     ctx.globalAlpha = won ? clamp(1 - boss.age * 1.1, 0, 1) : 1;
-    drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
+    if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
+    else drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
     if (weak) {
       const charge = boss.age / boss.duration;
       const beat = 0.5 + Math.sin(boss.age * (5 + 12 * charge ** 2)) * 0.5;

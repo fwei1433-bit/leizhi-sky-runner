@@ -1607,7 +1607,7 @@ function createTrack(difficulty, random = Math.random, level = null) {
       const openCenter = clamp(route, 1, LANE_COUNT - 2);
       const outer = LANES.filter(lane => Math.abs(lane - openCenter) > 1);
       if (outer.every(lane => cloudRuns[lane] < MAX_CLOUD_RUN)) {
-        row.cells[route] = { type: 'bird', lane: route, seed: random() };
+        row.cells[route] = createBirdCell(route, random);
         for (const lane of outer) row.cells[lane] = cloud(lane);
         lastBirdWz = row.wz;
         return;
@@ -1713,6 +1713,10 @@ function createTrack(difficulty, random = Math.random, level = null) {
   return { advance };
 }
 
+function createBirdCell(lane, random = Math.random) {
+  return { type: 'bird', lane, seed: random() };
+}
+
 function birdDirection(lane, playerX, random = Math.random) {
   const playerLane = clamp(Math.round(playerX / LANE_WIDTH) + CENTER_LANE, 0, LANE_COUNT - 1);
   return Math.sign(playerLane - lane) || (random() < 0.5 ? -1 : 1);
@@ -1740,7 +1744,7 @@ function birdAt(cell, z, time = 0) {
     hue: Number(cell.seed > 0.5)
   };
 }
-return { createTrack, birdDirection, birdAt };
+return { createTrack, createBirdCell, birdDirection, birdAt };
 })();
 
 modules["lightning.js"] = (() => {
@@ -1872,18 +1876,134 @@ function coinPickupFraction(previousZ, z, previousX, previousY, player, laneX, m
 return { coinPickupFraction };
 })();
 
+modules["bird-king.js"] = (() => {
+const { BIRD_ENTRY_DISTANCE, LANE_CENTERS, LANE_COUNT, ROW_GAP } = modules["config.js"];
+const { clamp, lerp } = modules["math.js"];
+const { createBirdCell } = modules["track.js"];
+
+const KING_PATTERNS = ['flock', 'clouds', 'tornado'];
+const KING_FLOCK_TIME = 7;
+const CLOUD_LENGTH = 5;
+const CLOUD_SECOND_DELAY = 0.71;
+const CLOUD_START = 24;
+
+function kingTier(boss) {
+  return clamp(boss.maxHp - boss.hp, 0, 3);
+}
+
+function createKingAttack(kind, tier, random, x = 0, z = 34) {
+  if (kind === 'flock') {
+    const count = [10, 13, 17, 20][tier];
+    const spacing = 6.9 / count;
+    let previousLane = -1;
+    const flock = Array.from({ length: count }, (_, index) => {
+      const choices = LANE_CENTERS.map((_, lane) => lane).filter(lane => lane !== previousLane);
+      const lane = choices[Math.floor(random() * choices.length)];
+      previousLane = lane;
+      return {
+        at: 0.035 + (index + 0.18 + random() * 0.62) * spacing,
+        cell: createBirdCell(lane, random)
+      };
+    });
+    return { kind, windup: 1.08, flock, released: 0 };
+  }
+  if (kind === 'clouds') {
+    const width = tier >= 2 ? 4 : 3;
+    const gap = tier === 0 ? 6 : tier === 1 ? 5 : 4;
+    return { kind, windup: 1.24, width, gap, leftFirst: random() < 0.5, traveled: 0, secondPatch: [] };
+  }
+  const amplitude = 4.55 + tier * 0.13;
+  const direction = random() < 0.5 ? -1 : 1;
+  return {
+    kind, windup: 1.15, amplitude, direction, fromZ: z - 1.8,
+    phase: Math.asin(clamp(x / amplitude, -1, 1)),
+    period: [2.35, 2.17, 1.98, 1.81][tier],
+    duration: 3.32 - tier * 0.11, radius: 1.25 + tier * 0.11,
+    crossed: false
+  };
+}
+
+function tornadoAt(attack, time) {
+  return {
+    x: attack.amplitude * Math.sin(attack.phase + attack.direction * time * 2 * Math.PI / attack.period),
+    z: lerp(attack.fromZ, -7, time / attack.duration),
+    radius: attack.radius
+  };
+}
+
+function row(depth, cells) {
+  return { depth, cells, coins: [], items: [] };
+}
+
+function launchKingAttack(attack, random) {
+  if (attack.kind !== 'clouds') return [];
+  const rows = [];
+  for (let patch = 0; patch < 2; patch++) {
+    const left = patch === 0 ? attack.leftFirst : !attack.leftFirst;
+    const first = left ? 0 : LANE_COUNT - attack.width;
+    for (let tile = 0; tile < CLOUD_LENGTH; tile++) {
+      const depth = CLOUD_START + (patch * (CLOUD_LENGTH + attack.gap) + tile) * ROW_GAP;
+      const cells = Array.from({ length: attack.width }, (_, i) =>
+        ({ type: 'low', lane: first + i, seed: random() }));
+      rows.push(row(depth, cells));
+    }
+  }
+  return rows;
+}
+
+function kingAttackDuration(attack, speed) {
+  if (attack.kind === 'flock') return KING_FLOCK_TIME + BIRD_ENTRY_DISTANCE / speed + 0.2;
+  if (attack.kind === 'clouds') {
+    const last = CLOUD_START + (2 * CLOUD_LENGTH + attack.gap - 1) * ROW_GAP;
+    return last / speed + 0.26;
+  }
+  return attack.duration + 0.25;
+}
+
+function tornadoCrossingTime(attack) {
+  return attack.duration * attack.fromZ / (attack.fromZ + 7);
+}
+
+function advanceKingAttack(boss, dt, player, previousX, distanceStep) {
+  const attack = boss.kingAttack;
+  if (attack.kind === 'flock') {
+    while (attack.released < attack.flock.length && attack.flock[attack.released].at <= boss.age) {
+      const bird = attack.flock[attack.released++];
+      const step = clamp((boss.age - bird.at) / Math.max(0.001, dt), 0, 1);
+      boss.kingRows.push(row(BIRD_ENTRY_DISTANCE - step * distanceStep, [bird.cell]));
+    }
+    return null;
+  }
+  if (attack.kind === 'clouds') {
+    attack.traveled += distanceStep;
+    if (attack.secondPatch.length && boss.age >= CLOUD_SECOND_DELAY) {
+      boss.kingRows.push(...attack.secondPatch.map(row => ({ ...row, depth: row.depth - attack.traveled })));
+      attack.secondPatch.length = 0;
+      return 'kingCloudBeat';
+    }
+    return null;
+  }
+  if (attack.crossed) return null;
+  const crossing = tornadoCrossingTime(attack);
+  if (boss.age < crossing) return null;
+  attack.crossed = true;
+  const fraction = clamp((crossing - (boss.age - dt)) / Math.max(0.001, dt), 0, 1);
+  const position = tornadoAt(attack, crossing);
+  return Math.abs(lerp(previousX, player.x, fraction) - position.x) < position.radius ? 'tornadoCollision' : null;
+}
+return { KING_PATTERNS, KING_FLOCK_TIME, CLOUD_LENGTH, kingTier, createKingAttack, tornadoAt, launchKingAttack, kingAttackDuration, tornadoCrossingTime, advanceKingAttack };
+})();
+
 modules["boss-specials.js"] = (() => {
 const ALL = [0, 1, 2, 3, 4];
 const SPECIALS = {
   boomerang: { name: '回旋飞弹', color: '#ff9467', beats: 2, lead: 0.91, shape: 'arc', hint: '避开去程，再避开折返线' },
   mines: { name: '磁吸雷阵', color: '#f6bd5e', beats: 2, lead: 1.08, shape: 'mine', hint: '雷区会扩大，变道或飞跃' },
-  pincer: { name: '钳翼合围', color: '#ff8d6c', beats: 2, lead: 1.07, shape: 'wings', hint: '先入中央缺口，再从两侧突围' },
-  wake: { name: '涡流追击', color: '#ffc974', beats: 2, lead: 0.98, shape: 'vortex', hint: '先避开锁定航道，再跳过扩散尾流' },
   intercept: { name: '交叉截击', color: '#6bf5de', beats: 3, lead: 0.93, shape: 'cross', hint: '沿交叉机群之间的缺口变道' },
   flak: { name: '高低空爆', color: '#ceb2ff', beats: 2, lead: 1.06, shape: 'burst', hint: '高空爆破时压低，低空爆破时飞跃' }
 };
 
-const orders = { missile: ['boomerang', 'mines'], ram: ['pincer', 'wake'], carrier: ['intercept', 'flak'] };
+const orders = { missile: ['boomerang', 'mines'], carrier: ['intercept', 'flak'] };
 function makeSpecial(kind, sequence, lane) {
   const key = orders[kind][sequence % 2];
   return { key, origin: lane, direction: lane <= 2 ? 1 : -1, beat: 0 };
@@ -1895,8 +2015,6 @@ function setSpecialBeat(special, lane) {
   switch (key) {
     case 'boomerang': special.lanes = beat ? ALL.filter(i => i !== origin && Math.abs(i - origin) <= 2) : [origin]; break;
     case 'mines': special.lanes = ALL.filter(i => i === origin || (beat && Math.abs(i - lane) <= 1)); special.height = 'low'; break;
-    case 'pincer': special.lanes = beat ? [1, 2, 3] : [0, 1, 3, 4]; break;
-    case 'wake': special.lanes = beat ? ALL : [origin]; special.height = beat ? 'low' : 'any'; break;
     case 'intercept': special.lanes = beat === 1 ? [1, 3] : beat === 2 ? [0, 2, 4] : direction === 1 ? [0, 2] : [2, 4]; break;
     case 'flak': special.height = beat ? 'low' : 'high'; special.lanes = ALL; break;
   }
@@ -1915,6 +2033,7 @@ return { SPECIALS, makeSpecial, setSpecialBeat, LOW_SPECIAL_CLEARANCE, HIGH_SPEC
 modules["bosses.js"] = (() => {
 const { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } = modules["config.js"];
 const { clamp, damp, easeInOutCubic, lerp } = modules["math.js"];
+const { CLOUD_LENGTH, KING_PATTERNS, createKingAttack, kingTier, launchKingAttack, kingAttackDuration, advanceKingAttack } = modules["bird-king.js"];
 const { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } = modules["boss-specials.js"];
 
 const BOSSES = Object.freeze({
@@ -1922,8 +2041,8 @@ const BOSSES = Object.freeze({
     guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
   10: { kind: 'missile', name: '琥珀武装机', hp: 4, color: '#ffbb57',
     guide: '第一发变蓝时按 S 弹反。避开后续攻势，待武装机降温时结算回击。' },
-  15: { kind: 'ram', name: '赤翼突击机', hp: 4, color: '#ff7961',
-    guide: '变道躲开冲撞，飞跃尾流。突击机力竭后，追到侧面按 F。' },
+  15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
+    guide: '留意鸟群、交替封路的低云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
   20: { kind: 'carrier', name: '云鲸运输机', hp: 5, color: '#87f4e1',
     guide: '从相邻航道肘击侦察机收集零件。运输机虚弱时，每 3 个零件可按 F 发射导弹。' }
 });
@@ -1935,7 +2054,6 @@ const ELBOW_REQUIRED_TIME = ELBOW_IMPACT_TIME + 0.05;
 const FAR_Z = 34;
 const FORMATION_Z = 0.26;
 const ELBOW_Z = 0.74;
-const RAM_END_Z = 8.8;
 const PARRY_WINDOW = 0.49;
 const PERFECT_PARRY_WINDOW = 0.16;
 const LASER_PULSES = 6;
@@ -1965,7 +2083,6 @@ function chooseLaserLanes(previous, fired, random) {
   });
   return eligible[Math.floor(random() * eligible.length)];
 }
-const SHOCKWAVE_CLEARANCE = 0.97;
 const SCOUT_SPEED = 27;
 const SCOUT_REACH = ROW_GAP / 2;
 const SCOUT_FORMATIONS = [[0, 2], [0, 3], [0, 4], [1, 3], [1, 4], [2, 4]];
@@ -1995,7 +2112,7 @@ function createBoss(number, random = Math.random) {
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
     salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
-    scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
+    kingAttack: null, kingCursor: 0, kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
   };
 }
@@ -2010,10 +2127,6 @@ function phase(boss, name, duration) {
 
 function laneAt(x) {
   return clamp(Math.round(x / LANE_WIDTH + (LANE_COUNT - 1) / 2), 0, LANE_COUNT - 1);
-}
-
-function attackCenter(boss) {
-  return (LANE_CENTERS[boss.lanes[0]] + LANE_CENTERS[boss.lanes.at(-1)]) / 2;
 }
 
 function contiguousLanes(lane, width, random) {
@@ -2032,16 +2145,6 @@ function warnLaser(boss) {
   return 'warning';
 }
 
-function warnRam(boss, player) {
-  boss.hitPlayer = false;
-  const wide = boss.hp <= 2;
-  boss.lanes = contiguousLanes(laneAt(player.x), wide ? 4 : 3, boss.random);
-  const center = attackCenter(boss);
-  boss.weakLane = laneAt(center - Math.sign(center) * 0.01);
-  phase(boss, 'warning', wide ? 1.43 : 1.15);
-  return 'warning';
-}
-
 function startRound(boss, player) {
   boss.round++;
   boss.salvo = 0;
@@ -2053,11 +2156,18 @@ function startRound(boss, player) {
     phase(boss, 'patrol', Infinity);
     return null;
   }
-  if (boss.kind === 'ram' && boss.round % 3 !== 1) {
-    boss.weakLane = laneAt(player.x);
-    return startSpecial(boss, player);
+  if (boss.kind === 'birdKing') {
+    boss.kingCursor = 0;
+    boss.weakLane = clamp(laneAt(player.x), 1, 3);
+    return startKingPattern(boss);
   }
   return startSalvo(boss, player);
+}
+
+function startKingPattern(boss) {
+  boss.kingAttack = createKingAttack(KING_PATTERNS[boss.kingCursor], kingTier(boss), boss.random, boss.x, boss.z);
+  phase(boss, 'kingWindup', boss.kingAttack.windup);
+  return 'kingCue';
 }
 
 function startSpecial(boss, player) {
@@ -2073,7 +2183,6 @@ function nextSpecialBeat(boss, player) {
 
 function startSalvo(boss, player) {
   if (boss.kind === 'laser') return warnLaser(boss);
-  if (boss.kind === 'ram') return warnRam(boss, player);
   boss.lanes = [laneAt(player.x)];
   boss.reflectedHit = false;
   phase(boss, 'warning', 0.76);
@@ -2082,7 +2191,7 @@ function startSalvo(boss, player) {
 
 function finishAssault(boss) {
   boss.bodyContact = false;
-  const weakTime = boss.kind === 'ram' ? 4.72 : boss.hp <= 2 ? 6.31 : 6.65;
+  const weakTime = boss.hp <= 2 ? 6.31 : 6.65;
   phase(boss, 'vulnerable', weakTime);
   return 'weak';
 }
@@ -2093,7 +2202,7 @@ function hitBoss(boss) {
   boss.hitAt = boss.time;
   boss.hitPosition = { x: boss.x, z: boss.z, side: boss.phase === 'vulnerable' ? boss.elbow.direction : 0 };
   if (boss.hp === 0) phase(boss, 'victory', 1.25);
-  else if (boss.kind === 'laser' || boss.kind === 'ram') phase(boss, 'breakaway', 0.46);
+  else if (boss.kind === 'laser' || boss.kind === 'birdKing') phase(boss, 'breakaway', 0.46);
   else if (boss.kind === 'missile') phase(boss, 'retreat', 0.49);
   else phase(boss, 'carrierRecovery', 0.52);
   return 'bossHit';
@@ -2295,7 +2404,7 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
   boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 7, dt);
   // Offset in the player's frame of reference. At formation distance both
   // aircraft travel at the same speed, so the enemy never drifts behind.
-  const closingSpeed = Math.min(forwardSpeed * (boss.kind === 'ram' ? 0.105 : 0.29),
+  const closingSpeed = Math.min(forwardSpeed * 0.29,
     Math.max(1.25, (boss.z - FORMATION_Z) * 5));
   boss.z = Math.max(FORMATION_Z, boss.z - closingSpeed * dt);
 
@@ -2317,19 +2426,6 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
   return stillBeside ? hitBoss(boss) : 'elbowMiss';
 }
 
-function ramContactTime(boss) {
-  const travel = Math.max(0, boss.fromZ - RAM_END_Z);
-  return travel <= 1.5 ? 0 : boss.duration * (1 - 1.5 / travel) ** (1 / 1.45);
-}
-
-function advanceRam(boss, player, elapsed) {
-  boss.z = lerp(boss.fromZ, RAM_END_Z, clamp(boss.age / boss.duration, 0, 1) ** 1.45);
-  const struck = boss.age > ramContactTime(boss) && !boss.hitPlayer && boss.lanes.includes(laneAt(player.x));
-  if (struck) boss.hitPlayer = true;
-  if (elapsed) phase(boss, 'shockwave', boss.hp <= 2 ? 0.83 : 0.96);
-  return struck ? 'ramCollision' : elapsed ? 'shockWarning' : null;
-}
-
 function fireLaser(boss, player) {
   const overflow = boss.age - boss.duration;
   phase(boss, 'attack', LASER_FLASH_TIME);
@@ -2347,27 +2443,43 @@ function finishLaser(boss) {
   return event;
 }
 
-function advanceBoss(boss, dt, player, forwardSpeed) {
+function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
   boss.time += dt;
   boss.age += dt;
   const elapsed = boss.age >= boss.duration;
   const easing = easeInOutCubic(clamp(boss.age / boss.duration, 0, 1));
-  if (boss.kind === 'carrier') {
+  if (boss.kind === 'birdKing' && (boss.phase === 'kingWindup' || boss.phase === 'kingAttack')) {
+    if (boss.kingAttack.kind !== 'tornado') boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 2.1, dt);
+  } else if (boss.kind === 'carrier') {
     boss.x = Math.sin(boss.time * 0.53) * LANE_WIDTH * 0.82;
   } else if (boss.kind === 'laser' && boss.phase === 'warning') {
     boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 6.8, dt);
     if (elapsed) boss.x = LANE_CENTERS[boss.weakLane];
-  } else if (boss.kind !== 'laser' && (boss.phase === 'warning' || boss.phase === 'attack')) {
-    const aim = boss.kind === 'ram' ? attackCenter(boss) : LANE_CENTERS[boss.lanes[0]] * 0.55;
-    boss.x = damp(boss.x, aim, 6, dt);
+  } else if (boss.kind === 'missile' && boss.phase === 'warning') {
+    boss.x = damp(boss.x, LANE_CENTERS[boss.lanes[0]] * 0.55, 6, dt);
   }
 
   switch (boss.phase) {
+    case 'kingWindup': {
+      if (!elapsed) return null;
+      const attack = boss.kingAttack;
+      if (attack.kind === 'clouds') {
+        const patches = launchKingAttack(attack, boss.random);
+        boss.kingRows.push(...patches.slice(0, CLOUD_LENGTH));
+        attack.secondPatch = patches.slice(CLOUD_LENGTH);
+      }
+      phase(boss, 'kingAttack', kingAttackDuration(attack, Math.max(1, forwardSpeed ?? 30)));
+      return 'kingRelease';
+    }
+    case 'kingAttack': {
+      const event = advanceKingAttack(boss, dt, player, previousX, (forwardSpeed ?? 30) * dt);
+      if (event || !elapsed) return event;
+      boss.kingAttack = null;
+      if (++boss.kingCursor < KING_PATTERNS.length) return startKingPattern(boss);
+      return finishAssault(boss);
+    }
     case 'specialWarn': {
       const special = boss.special;
-      if (boss.kind === 'ram' && special.beat === SPECIALS[special.key].beats - 1) {
-        boss.z = lerp(boss.fromZ, RAM_END_Z, clamp(boss.age / boss.duration, 0, 1) ** 1.45);
-      }
       if (!elapsed) return null;
       phase(boss, 'specialFire', 0.21);
       if (!specialConnects(special, laneAt(player.x), player.y ?? 0)) return 'specialFire';
@@ -2387,21 +2499,10 @@ function advanceBoss(boss, dt, player, forwardSpeed) {
     case 'warning':
       if (!elapsed) return null;
       if (boss.kind === 'laser') return fireLaser(boss, player);
-      if (boss.kind === 'missile') {
-        boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
-        phase(boss, 'inbound', 1.40);
-      } else {
-        const flashTime = boss.hp <= 2 ? 0.71 : 0.80;
-        phase(boss, 'attack', flashTime);
-      }
+      boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
+      phase(boss, 'inbound', 1.40);
       return 'fire';
-    case 'attack': return boss.kind === 'laser' ? elapsed ? finishLaser(boss) : null : advanceRam(boss, player, elapsed);
-    case 'shockwave': {
-      if (!elapsed) return null;
-      const struck = (player.y ?? 0) < SHOCKWAVE_CLEARANCE;
-      const transition = finishAssault(boss);
-      return struck ? 'shockCollision' : transition;
-    }
+    case 'attack': return elapsed ? finishLaser(boss) : null;
     case 'inbound':
       boss.missile.x = damp(boss.missile.x, player.x, 6.5, dt);
       boss.missile.z = boss.z * Math.max(0, 1 - boss.age / boss.duration);
@@ -2444,6 +2545,10 @@ function bossPrompt(boss, player) {
   const { kind, phase: state } = boss;
   if (state === 'arrival') return { text: boss.guide };
   if (state === 'victory') return { text: '目标击败' };
+  if (boss.kingAttack) {
+    const text = { flock: '鸟群来袭', clouds: '交替低云', tornado: '蛇形龙卷风' }[boss.kingAttack.kind];
+    return { text };
+  }
   if (boss.special) {
     const special = boss.special, info = SPECIALS[special.key];
     const hint = special.height === 'high' ? '保持低空' : special.height === 'low' ? '准备飞跃' : info.hint;
@@ -2476,7 +2581,6 @@ function bossPrompt(boss, player) {
   }
   if (state === 'warning' || state === 'attack') {
     if (kind === 'laser') return { text: '激光 ' + (boss.salvo + 1) + ' / ' + LASER_PULSES + ' · 离开粉红航道' };
-    if (kind === 'ram') return { text: '突击机锁定 · 离开橙色航道' };
     return { text: '第一发 · 追踪导弹正在锁定' };
   }
   if (state === 'inbound') {
@@ -2494,10 +2598,9 @@ function bossPrompt(boss, player) {
     return { text: '第 ' + index + ' 发 · ' + (locked ? '红色准星已锁定 · 变道或飞跃' : '红色导弹追踪中，等准星锁定') };
   }
   if (state === 'salvoEnd') return { text: boss.reflectedHit ? '武装机过热 · 回击命中' : '武装机过热 · 等待下一次弹反机会' };
-  if (state === 'shockwave') return { text: '贴地冲击波 · ' + (boss.duration - boss.age <= 0.52 ? '现在飞跃！' : '准备飞跃') };
   return { text: '对方正在拉开距离' };
 }
-return { BOSSES, ELBOW_IMPACT_TIME, RAM_END_Z, PARRY_WINDOW, PERFECT_PARRY_WINDOW, LASER_PULSES, LASER_FLASH_TIME, laserCadence, chooseLaserLanes, SHOCKWAVE_CLEARANCE, SCOUT_SPEED, loadBossCheckpoints, saveBossCheckpoints, createBoss, laneAt, bossCanParry, bossCanElbowScout, bossCanMelee, carrierCanLaunch, bossAction, bossParry, bossScoutElbow, ramContactTime, advanceBoss, bossPrompt };
+return { BOSSES, ELBOW_IMPACT_TIME, PARRY_WINDOW, PERFECT_PARRY_WINDOW, LASER_PULSES, LASER_FLASH_TIME, laserCadence, chooseLaserLanes, SCOUT_SPEED, loadBossCheckpoints, saveBossCheckpoints, createBoss, laneAt, bossCanParry, bossCanElbowScout, bossCanMelee, carrierCanLaunch, bossAction, bossParry, bossScoutElbow, advanceBoss, bossPrompt };
 })();
 
 modules["level-map.js"] = (() => {
@@ -2740,7 +2843,7 @@ function createSession() {
     particles: [],
     bolts: [],
     shockwaves: [],
-    birdWarning: null,
+    birdWarnings: [],
     crash: null,
     shake: 0,
     shakeX: 0,
@@ -3095,6 +3198,9 @@ function createAudio(dom) {
       crashSource = null;
     },
 
+    elbow() {
+      this.noise(0.23, 0.055, 620, 'bandpass');
+    },
     hit() {
       this.noise(0.24, 0.12, 660, 'bandpass');
       this.tone(145, 0.25, 'sawtooth', 0.065, -75);
@@ -3231,15 +3337,12 @@ const hits = {
   missileCollision: ['追踪弹爆炸','triangle',146,-108,0.51,'lowpass',940],
   dodgeCollision: ['穿甲飞弹命中','square',520,-380,0.18,'bandpass',1730],
   pairCollision: ['双联低空弹命中','triangle',260,-192,0.27,'lowpass',1150],
-  ramCollision: ['被突击机撞击','sawtooth',93,-49,0.35,'lowpass',380],
-  shockCollision: ['被贴地冲击波掀中','sine',64,85,0.52,'bandpass',490],
+  tornadoCollision: ['卷入鸟王的龙卷风','triangle',128,-79,0.62,'lowpass',780],
   bodyCollision: ['靠近时与机身相撞','triangle',315,-232,0.21,'highpass',1240],
   carrierCollision: ['被运输机甲板炮击中','sawtooth',700,-620,0.43,'bandpass',1380],
   scoutCollision: ['与侦察机正面相撞','square',390,-326,0.32,'highpass',2070],
   boomerangCollision: ['被回旋弹擦中','sawtooth',385,530,0.28,'bandpass',990],
   minesCollision: ['触发磁吸雷','sine',118,-82,0.53,'lowpass',702],
-  pincerCollision: ['机翼夹击','square',183,-88,0.23,'bandpass',540],
-  wakeCollision: ['卷入尾涡','triangle',128,235,0.47,'bandpass',1130],
   interceptCollision: ['被截击机群击中','sawtooth',608,-377,0.19,'highpass',1840],
   flakCollision: ['被高低空爆击中','triangle',205,-154,0.42,'highpass',2660]
 };
@@ -3250,7 +3353,7 @@ function playBattleHit(sound, event) {
   const [,wave,pitch,sweep,duration,filter,cutoff] = hits[event];
   sound.tone(pitch,duration,wave,0.12,sweep);
   sound.noise(duration*0.74,0.13,cutoff,filter);
-  if (event === 'pairCollision' || event === 'pincerCollision' || event === 'flakCollision')
+  if (event === 'pairCollision' || event === 'flakCollision')
     sound.noise(duration*0.48,0.095,cutoff*1.65,filter,0.12);
 }
 
@@ -3265,10 +3368,6 @@ function playBossDischarge(sound, kind) {
     case 'missile':
       sound.noise(0.36,0.14,1700,'bandpass');
       sound.tone(110,0.18,'triangle',0.09,210);
-      break;
-    case 'ram':
-      sound.tone(89,0.51,'sawtooth',0.105,76);
-      sound.noise(0.40,0.10,720,'lowpass',0.065);
       break;
     case 'carrier':
       sound.tone(138,0.32,'triangle',0.14,-90);
@@ -5078,9 +5177,307 @@ function drawHelicopter(ctx, { rotorAngle, rotorSpeed, damaged, crashing, worldT
 return { drawHelicopter };
 })();
 
+modules["bird-king-art.js"] = (() => {
+const { tornadoAt } = modules["bird-king.js"];
+const { TAU, clamp, lerp } = modules["math.js"];
+
+function plume(ctx, x, y, length, breadth, angle, light, dark) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const shade = ctx.createLinearGradient(0, -breadth, length * 0.7, breadth);
+  shade.addColorStop(0, light);
+  shade.addColorStop(1, dark);
+  ctx.beginPath();
+  ctx.moveTo(0, -breadth * 0.68);
+  ctx.bezierCurveTo(length * 0.43, -breadth * 1.12, length * 0.86, -breadth * 0.52, length, -breadth * 0.04);
+  ctx.bezierCurveTo(length * 0.95, breadth * 0.4, length * 0.46, breadth, 0, breadth * 0.58);
+  ctx.closePath();
+  ctx.fillStyle = shade;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(length * 0.15, 0);
+  ctx.quadraticCurveTo(length * 0.54, -breadth * 0.13, length * 0.89, -breadth * 0.045);
+  ctx.strokeStyle = '#f1d8b876';
+  ctx.lineWidth = 0.008;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function wing(ctx, side, sweep, turning) {
+  ctx.save();
+  ctx.scale(side * (1 - side * turning * 0.24), 1);
+  ctx.rotate(sweep);
+  ctx.translate(0.15, -0.055);
+
+  for (let i = 9; i >= 0; i--) {
+    const ratio = i / 9;
+    plume(ctx, 0.12 + ratio * 0.66, 0.11 - ratio * 0.19, 0.47 + Math.sin(ratio * Math.PI * 0.9) * 0.36,
+      0.062 + ratio * 0.018, lerp(1.03, 0.25, ratio), ratio > 0.63 ? '#7f7777' : '#bab3a9', '#2c2f3c');
+  }
+
+  const mantle = ctx.createLinearGradient(0, -0.28, 0.19, 0.32);
+  mantle.addColorStop(0, '#f2eade');
+  mantle.addColorStop(0.32, '#b6ac9c');
+  mantle.addColorStop(1, '#555361');
+  ctx.beginPath();
+  ctx.moveTo(-0.06, 0);
+  ctx.bezierCurveTo(0.10, -0.30, 0.39, -0.36, 0.58, -0.31);
+  ctx.bezierCurveTo(0.89, -0.30, 1.25, -0.11, 1.36, -0.01);
+  ctx.bezierCurveTo(1.08, -0.04, 0.86, 0.01, 0.69, 0.15);
+  ctx.quadraticCurveTo(0.4, 0.35, -0.03, 0.26);
+  ctx.closePath();
+  ctx.fillStyle = mantle;
+  ctx.fill();
+
+  for (let row = 0; row < 2; row++) {
+    for (let i = 0; i < 8; i++) {
+      const x = i * 0.121 + row * 0.037;
+      plume(ctx, x, -0.15 + row * 0.15 - Math.sin(i * 0.38) * 0.055,
+        0.20 + i * 0.016, 0.038, 0.83 - i * 0.058, row ? '#d8caba' : '#f9eedf',
+        row ? '#74717b' : '#a9a095');
+    }
+  }
+  ctx.restore();
+}
+
+function drawHead(ctx, turn, cry) {
+  ctx.save();
+  ctx.translate(turn * 0.23, -0.29 - cry * 0.24);
+  ctx.rotate(turn * 0.43);
+  const cream = ctx.createLinearGradient(-0.18, -0.29, 0.17, 0.25);
+  cream.addColorStop(0, '#fff6de');
+  cream.addColorStop(0.52, '#e3c7a0');
+  cream.addColorStop(1, '#9a7767');
+  ctx.fillStyle = cream;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 0.215, 0.262, -turn * 0.15, 0, TAU);
+  ctx.fill();
+
+  for (let i = 0; i < 3; i++) {
+    plume(ctx, -0.10 + i * 0.066, -0.165, 0.17 + Math.sin(i * 0.78) * 0.06,
+      0.031, -1.99 + i * 0.1, '#f9d597', '#775554');
+  }
+  for (const side of [-1, 1]) {
+    const x = side * (0.148 - side * turn * 0.022);
+    ctx.fillStyle = '#4b2b2c';
+    ctx.beginPath();
+    ctx.ellipse(x, -0.070, 0.052, 0.029, side * 0.26, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#f9b456';
+    ctx.beginPath();
+    ctx.arc(x, -0.067, 0.019, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#211820';
+    ctx.beginPath();
+    ctx.arc(x + side * 0.007, -0.066, 0.010, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#fff5de';
+    ctx.beginPath();
+    ctx.arc(x - 0.014, -0.073, 0.009, 0, TAU);
+    ctx.fill();
+  }
+
+  const billX = turn * 0.13;
+  const mouth = cry * 0.16;
+  ctx.fillStyle = '#402630';
+  ctx.beginPath();
+  ctx.ellipse(billX, 0.14 + mouth * 0.55, 0.084, 0.055 + mouth * 0.48, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#b87843';
+  ctx.beginPath();
+  ctx.moveTo(billX - 0.07, 0.13 + mouth);
+  ctx.quadraticCurveTo(billX, 0.29 + mouth, billX + 0.063, 0.14 + mouth);
+  ctx.closePath();
+  ctx.fill();
+  const bill = ctx.createLinearGradient(0, -0.06, 0, 0.23);
+  bill.addColorStop(0, '#fff19f');
+  bill.addColorStop(0.59, '#edac51');
+  bill.addColorStop(1, '#a95230');
+  ctx.fillStyle = bill;
+  ctx.beginPath();
+  ctx.moveTo(billX - 0.083, 0.062);
+  ctx.quadraticCurveTo(billX, -0.025, billX + 0.082, 0.057);
+  ctx.quadraticCurveTo(billX + 0.066, 0.187, billX + 0.009, 0.265);
+  ctx.quadraticCurveTo(billX - 0.020, 0.192, billX - 0.083, 0.062);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawBirdKing(ctx, boss, p, bank, alpha) {
+  const attack = boss.kingAttack;
+  const winding = attack && boss.phase === 'kingWindup';
+  const charge = winding ? clamp(boss.age / boss.duration, 0, 1) : 0;
+  const cry = winding && attack.kind === 'flock' ? Math.sin(charge * Math.PI * 0.79) : 0;
+  const turning = attack?.kind === 'tornado' ? (winding ? charge : clamp(1 - boss.age * 0.75, 0, 1)) * attack.direction : 0;
+  const flap = attack?.kind === 'clouds' ? 8.2 : attack?.kind === 'tornado' ? 6.4 : 3.9;
+  const swing = Math.sin(boss.time * flap) * (attack ? 0.46 : 0.30) - cry * 0.23;
+  const scale = p.s * 2.53;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(p.x, p.y);
+  ctx.rotate(bank + turning * 0.12);
+  ctx.scale(scale * (boss.phase === 'vulnerable' ? 0.57 : 1), scale * 0.82);
+  ctx.lineJoin = 'round';
+
+  for (let i = -3; i <= 3; i++) {
+    plume(ctx, i * 0.049, 0.31, 0.42 - Math.abs(i) * 0.022, 0.055,
+      Math.PI / 2 - i * 0.14, '#d3b391', '#403644');
+  }
+  wing(ctx, -1, swing, turning);
+  wing(ctx, 1, swing, turning);
+
+  const body = ctx.createLinearGradient(-0.3, -0.2, 0.34, 0.56);
+  body.addColorStop(0, '#fbefd7');
+  body.addColorStop(0.44, '#e2c2a1');
+  body.addColorStop(1, '#66505a');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(0, -0.38 - cry * 0.13);
+  ctx.bezierCurveTo(0.42, -0.3, 0.38, 0.36, 0.06, 0.56);
+  ctx.bezierCurveTo(-0.37, 0.47, -0.46, -0.1, 0, -0.38 - cry * 0.13);
+  ctx.fill();
+  for (let i = 0; i < 4; i++) {
+    for (const side of [-1, 1]) {
+      plume(ctx, side * 0.06, 0.01 + i * 0.095, 0.19 - i * 0.015, 0.031,
+        Math.PI / 2 - side * (0.72 - i * 0.097), '#f7dcb4', '#ad8271');
+    }
+  }
+  drawHead(ctx, turning, cry);
+  ctx.restore();
+
+  if (cry > 0.07) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const wave = (charge * 2.7 + i / 3) % 1;
+      const radius = scale * (0.26 + wave * 0.98);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y - scale * (0.43 + cry * 0.24), radius, radius * 0.55,
+        0, Math.PI * 1.14, Math.PI * 1.86);
+      ctx.strokeStyle = 'rgba(255,226,167,' + (1 - wave) * cry * 0.66 + ')';
+      ctx.lineWidth = Math.max(1, scale * 0.021);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawKingWind(ctx, boss, project) {
+  const attack = boss.kingAttack;
+  if (!attack) return;
+  if (attack.kind !== 'flock' && boss.phase === 'kingWindup') {
+    const power = boss.age / boss.duration;
+    ctx.save();
+    for (const side of [-1, 1]) for (let i = 0; i < 7; i++) {
+      const t = (power * 2 + i / 7) % 1;
+      const gust = attack.kind === 'tornado';
+      const p = project(boss.x + (gust ? attack.direction * t * 1.85 + side * (0.3 + t * 0.5) : side * (1.8 + t * 4)),
+        1.4 - t, boss.z - t * (gust ? 13 : 7));
+      const r = p.s * (0.18 + t * 0.68);
+      const mist = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+      mist.addColorStop(0, 'rgba(236,247,252,' + power * (1 - t) * 0.56 + ')');
+      mist.addColorStop(1, 'rgba(236,247,252,0)');
+      ctx.fillStyle = mist;
+      ctx.fillRect(p.x - r, p.y - r, 2 * r, 2 * r);
+      if (gust) {
+        ctx.beginPath();
+        ctx.moveTo(p.x - attack.direction * r * 1.6, p.y - r * 0.48);
+        ctx.quadraticCurveTo(p.x - r * 0.2, p.y + r * 0.27, p.x + attack.direction * r * 1.1, p.y + r * 0.2);
+        ctx.strokeStyle = 'rgba(217,229,253,' + power * (1 - t) * 0.68 + ')';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+  if (attack.kind !== 'tornado' || boss.phase !== 'kingAttack') return;
+  const time = Math.min(boss.age, attack.duration);
+  const fade = clamp((boss.duration - boss.age) / 0.24, 0, 1);
+  const growth = clamp(boss.age / 0.46, 0, 1);
+  const funnelHeight = lerp(0.5, 7.1, 1 - (1 - growth) ** 2);
+  const slices = 16;
+  const pointAt = (v, angle = 0, edge = 0) => {
+    const core = tornadoAt(attack, time - v * 0.33);
+    const radius = attack.radius * (0.33 + v ** 1.58 * 1.26) * (1 + Math.sin(v * 15 + boss.time * 3.9) * v * 0.075);
+    return project(core.x + Math.cos(angle) * radius * edge, 0.1 + v * funnelHeight,
+      core.z + Math.sin(angle) * radius * edge);
+  };
+
+  ctx.save();
+  ctx.globalAlpha = fade * clamp(boss.age * 7 + 0.32, 0, 1);
+  const foot = pointAt(0);
+  const base = tornadoAt(attack, time);
+  const dust = ctx.createRadialGradient(foot.x, foot.y, 0, foot.x, foot.y, foot.s * attack.radius);
+  dust.addColorStop(0, '#b7c7d994');
+  dust.addColorStop(0.52, '#b7c7d962');
+  dust.addColorStop(1, '#b7c7d900');
+  ctx.fillStyle = dust;
+  ctx.beginPath();
+  for (let i = 0; i < 24; i++) {
+    const angle = i / 24 * TAU;
+    const edge = project(base.x + Math.cos(angle) * attack.radius, 0.08, base.z + Math.sin(angle) * attack.radius);
+    ctx.lineTo(edge.x, edge.y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  const crown = pointAt(1);
+  const body = ctx.createLinearGradient(crown.x, crown.y, foot.x, foot.y);
+  body.addColorStop(0, '#d9d6e798');
+  body.addColorStop(0.4, '#7b748cc7');
+  body.addColorStop(0.76, '#5b607dce');
+  body.addColorStop(1, '#7b96aac4');
+  ctx.beginPath();
+  for (let i = 0; i <= slices; i++) {
+    const p = pointAt(i / slices, Math.PI, 1);
+    ctx.lineTo(p.x, p.y);
+  }
+  for (let i = slices; i >= 0; i--) {
+    const p = pointAt(i / slices, 0, 1);
+    ctx.lineTo(p.x, p.y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = body;
+  ctx.fill();
+
+  ctx.save();
+  ctx.filter = 'blur(1.1px)';
+  for (let strand = 0; strand < 7; strand++) {
+    const light = strand % 2;
+    const ribbon = ctx.createLinearGradient(crown.x, crown.y, foot.x, foot.y);
+    ribbon.addColorStop(0, light ? '#ffe8f130' : '#41455919');
+    ribbon.addColorStop(0.22, light ? '#e5f5ff9c' : '#4249608a');
+    ribbon.addColorStop(0.76, light ? '#b9cfeb74' : '#42496066');
+    ribbon.addColorStop(1, light ? '#e2fcff10' : '#4249600a');
+    ctx.beginPath();
+    for (let i = 0; i <= 95; i++) {
+      const v = i / 95;
+      const twist = v ** 0.87 * 29 + strand * TAU / 7 - boss.time * 18 + Math.sin(v * 12 + strand) * 0.38;
+      const p = pointAt(v, twist, 0.87 + Math.sin(v * 9 + strand) * 0.09);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.strokeStyle = ribbon;
+    ctx.lineWidth = Math.max(1, foot.s * (light ? 0.065 : 0.11));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  for (let i = 0; i < 34; i++) {
+    const v = (i * 0.618 + boss.time * 0.8) % 1;
+    const turn = i * 2.4 + boss.time * 14;
+    const p = pointAt(v, turn, 1.2 + (i % 5) * 0.085);
+    const size = clamp(p.s * 0.047, 0.75, 3.8);
+    ctx.fillStyle = i % 3 ? '#cbd9e2b0' : '#586279bc';
+    ctx.fillRect(p.x, p.y, size * 1.6, size);
+  }
+  ctx.restore();
+}
+return { drawBirdKing, drawKingWind };
+})();
+
 modules["boss-telegraph.js"] = (() => {
 const { GRAVITY, JUMP_VELOCITY, LANE_CENTERS } = modules["config.js"];
-const { bossCanParry, laneAt, LASER_PULSES, PERFECT_PARRY_WINDOW, ramContactTime, SCOUT_SPEED, SHOCKWAVE_CLEARANCE } = modules["bosses.js"];
+const { bossCanParry, laneAt, LASER_PULSES, PERFECT_PARRY_WINDOW, SCOUT_SPEED } = modules["bosses.js"];
 const { LOW_SPECIAL_CLEARANCE, HIGH_SPECIAL_CLEARANCE, SPECIALS } = modules["boss-specials.js"];
 const { clamp } = modules["math.js"];
 
@@ -5106,12 +5503,6 @@ function bossTelegraph(boss) {
       active: strike.firing, resolved: strike.hit
     };
   }
-  if (boss.phase === 'shockwave') {
-    return {
-      lanes: ALL_LANES, height: 'low', clearance: SHOCKWAVE_CLEARANCE, color: '#ffb65d', symbol: 'wake',
-      remaining: ageLeft(boss), lead: boss.duration, active: false
-    };
-  }
   if (boss.phase === 'dodge' && boss.missile) {
     return {
       lanes: boss.lanes, height: 'low', clearance: boss.missile.clearance, color: '#ff986c',
@@ -5128,15 +5519,11 @@ function bossTelegraph(boss) {
   }
   if (boss.phase === 'warning' || boss.phase === 'attack') {
     if (boss.kind === 'missile') return { symbol: 'parry', ready: false, acquiring: true, remaining: ageLeft(boss), lead: boss.duration };
-    const ram = boss.kind === 'ram';
     const firing = boss.phase === 'attack';
-    const contact = ram && firing ? ramContactTime(boss) : 0;
     return {
-      lanes: boss.lanes, height: 'any', color: ram ? '#ffab62' : '#ff78ac', symbol: ram ? 'ram' : 'laser',
-      remaining: firing ? Math.max(0, contact - boss.age) : ageLeft(boss),
-      lead: firing && ram ? Math.max(0.05, contact) : boss.duration,
-      active: firing && (!ram || boss.age >= contact), resolved: (firing && !ram) || boss.hitPlayer,
-      beat: ram ? undefined : boss.salvo, beats: ram ? undefined : LASER_PULSES
+      lanes: boss.lanes, height: 'any', color: '#ff78ac', symbol: 'laser',
+      remaining: firing ? 0 : ageLeft(boss), lead: boss.duration,
+      active: firing, resolved: firing, beat: boss.salvo, beats: LASER_PULSES
     };
   }
   if (boss.phase === 'dodgeWarning') return { symbol: 'incoming', remaining: ageLeft(boss), lead: boss.duration };
@@ -5262,24 +5649,6 @@ function createBossCues(game, ctx, camera) {
     }
   }
 
-  function drawWake(cue, depth, power) {
-    // A low rolling front curls as it closes, with open air above it.
-    const lower = [];
-    const upper = [];
-    const left = LANE_CENTERS[cue.lanes[0]] - LANE_WIDTH * 0.5;
-    const right = LANE_CENTERS[cue.lanes.at(-1)] + LANE_WIDTH * 0.5;
-    for (let i = 0; i <= 32; i++) {
-      const x = left + (right - left) * i / 32;
-      const z = depth + Math.sin(i * 0.66 - power * 4) * 0.36;
-      lower.push(project(x, 0.05, z - 0.28));
-      upper.push(project(x, 0.33 + Math.sin(i * 0.61 + power * 8) ** 2 * 0.42, z));
-    }
-    polygon([...upper, ...lower.reverse()]);
-    ctx.fillStyle = cue.color + '72';
-    ctx.fill();
-    illuminated(upper, cue.color, PLASMA, 1.5 + power * 2.1);
-  }
-
   function drawBurst(x, z, cue, power) {
     const high = cue.height === 'high';
     const base = high ? cue.clearance : 0.03;
@@ -5339,30 +5708,22 @@ function createBossCues(game, ctx, camera) {
     if (cue?.lanes) {
       const power = cueProgress(cue);
       const depth = cue.active ? 0 : 24 * (1 - power) ** 1.18;
-      const flame = cue.symbol === 'wake' || (cue.symbol === 'vortex' && cue.height === 'low');
-      if (flame) drawWake(cue, depth, power);
-      else for (const lane of cue.lanes) {
+      for (const lane of cue.lanes) {
         const x = LANE_CENTERS[lane];
         switch (cue.symbol) {
           case 'laser':
             if (!cue.active) paintLaserLane(x, power);
             break;
-          case 'wings':
-            drawLightGate(x, depth, cue, power);
-            break;
-          case 'vortex':
-            drawBurst(x, depth, cue, power);
-            break;
           case 'mine':
           case 'burst':
+            if (cue.height === 'high') drawLightGate(x, depth, cue, power);
             drawBurst(x, depth, cue, power);
             break;
           case 'missile':
             if (!cue.tracking) drawImpactRing(x, 0.045, 0, cue, power);
             break;
           case 'cannon':
-          case 'ram':
-            drawImpactRing(x, 0.045, 0, cue, cue.symbol === 'ram' ? 0.6 + power * 0.4 : power);
+            drawImpactRing(x, 0.045, 0, cue, power);
             break;
         }
       }
@@ -5595,6 +5956,7 @@ return { createShowcaseRenderer };
 })();
 
 modules["boss-scene.js"] = (() => {
+const { drawBirdKing, drawKingWind } = modules["bird-king-art.js"];
 const { createBossCues } = modules["boss-cues.js"];
 const { bossTelegraph, cueProgress } = modules["boss-telegraph.js"];
 const { LANE_CENTERS, LANE_WIDTH } = modules["config.js"];
@@ -5608,7 +5970,6 @@ const navy = [35, 55, 73, 0.38];
 const glass = [45, 101, 126, 0.95];
 const pink = [251, 69, 153, 0.75];
 const amber = [251, 163, 58, 0.6];
-const vermilion = [230, 73, 49, 0.47];
 const teal = [50, 204, 185, 0.65];
 
 function vertex(position, normal) {
@@ -5719,17 +6080,6 @@ function makeAircraft(kind) {
       }
     }
     for (let i=0;i<4;i++) wing(triangles, [[0.58,0.03+i*0.19],[0.88,0.16+i*0.19],[0.82,0.24+i*0.19],[0.55,0.13+i*0.19]],0.04,metal,0.37);
-  } else if (kind === 'ram') {
-    hull(triangles, [[-1.82, 0, 0], [-1.15, 0.87, 0.44], [0.28, 1.0, 0.62],
-      [1.43, 0.72, 0.42], [2, 0, 0]], vermilion);
-    canopy(triangles, -0.36, 0.55, 0.46, 1.48);
-    wing(triangles, [[0.34, -1.22], [2.38, -0.72, 0.02], [3.72, 0.24, 0.45], [3.22, 1.52, 0.31],
-      [0.55, 1.26]], 0.32, vermilion, 0.08);
-    wing(triangles, [[2.38, -0.72, 0.054], [3.72, 0.24, 0.49], [3.22, 1.52, 0.36], [2.91, 1.18, 0.23]], 0.08, amber, 0.08);
-    for (const x of [-1.53, 1.53]) engine(triangles, x, -0.08, 0.46, 0.45, navy, 2.25);
-    wing(triangles, [[0.52,-1.23],[1.85,-0.83,0.18],[1.48,0.06,0.23],[0.53,-0.19]],0.13,metal,0.29);
-    for (let i=0;i<3;i++) wing(triangles, [[1.82+i*0.33,-0.5+i*0.16],[2.01+i*0.33,-0.44+i*0.16],[1.78+i*0.33,0.53+i*0.17]],0.07,navy,0.34+i*0.07);
-    wing(triangles, [[0.34,0.79],[0.84,1.23,0.75],[0.94,1.81,0.84],[0.44,1.41]],0.11,vermilion,0.38);
   } else if (kind === 'carrier') {
     hull(triangles, [[-3.15, 0, 0], [-2.79, 0.67, 0.5], [-2.13, 0.98, 0.8], [0.26, 1.13, 0.89],
       [2.03, 0.91, 0.61], [3.22, 0.26, 0.32, 0.36], [3.64, 0, 0, 0.45]], metal);
@@ -5763,11 +6113,6 @@ function makeAircraft(kind) {
         hull(triangles,[[z-0.08,0,0],[z,0.08,0.06],[z+0.08,0,0]],amber,side*1.54,0.33);
       }
     }
-  } else if (kind === 'ram') {
-    for (const side of [-1,1]) {
-      hull(triangles,[[-1.69,0,0,0.29],[-1.58,0.11,0.13,0.22],[-1.40,0.21,0.21,0.17],
-        [-1.14,0.25,0.19,0.13],[-0.77,0.17,0.13],[-0.68,0,0]],amber,side*0.66,0.24);
-    }
   } else if (kind === 'carrier' || kind === 'scout') {
     const size=kind==='carrier'?1:0.36;
     for (let i=0;i<3;i++) {
@@ -5776,9 +6121,9 @@ function makeAircraft(kind) {
         0,(kind==='carrier'?1.22:0.23)-i*0.012*size);
     }
   }
-  const nose = { laser: -1.40, missile: -1.33, ram: -1.19, carrier: -2.63, scout: -0.63 }[kind];
-  const scale = { laser: 0.85, missile: 1.03, ram: 1.24, carrier: 1.46, scout: 0.47 }[kind];
-  const enamel = { laser: pink, missile: amber, ram: vermilion, carrier: teal, scout: teal }[kind];
+  const nose = { laser: -1.40, missile: -1.33, carrier: -2.63, scout: -0.63 }[kind];
+  const scale = { laser: 0.85, missile: 1.03, carrier: 1.46, scout: 0.47 }[kind];
+  const enamel = { laser: pink, missile: amber, carrier: teal, scout: teal }[kind];
   for (const side of [-1, 1]) {
     const x = side * scale * 0.32, y = scale * 0.26;
     const pod = (offset, radius, material, lift = 0, shift = 0) => {
@@ -5795,11 +6140,12 @@ function makeAircraft(kind) {
   return { triangles };
 }
 
-const aircraft = Object.fromEntries(['laser', 'missile', 'ram', 'carrier', 'scout']
+const aircraft = Object.fromEntries(['laser', 'missile', 'carrier', 'scout']
   .map(kind => [kind, makeAircraft(kind)]));
 
 function meleeWingPoint(kind, x, z, direction) {
-  return [x - direction * 1.93, kind === 'ram' ? 1.11 : 0.94, z - (kind === 'ram' ? 0.24 : 0.87)];
+  if (kind === 'birdKing') return [x - direction * 2, 0.84, z - 0.14];
+  return [x - direction * 1.93, 0.94, z - 0.87];
 }
 
 function createBossScene(game, ctx, camera) {
@@ -5841,20 +6187,6 @@ function createBossScene(game, ctx, camera) {
 
   function drawHazard(boss, pose) {
     if (boss.phase !== 'attack') return;
-    if (boss.kind === 'ram') {
-      const center = (LANE_CENTERS[boss.lanes[0]] + LANE_CENTERS[boss.lanes.at(-1)]) / 2;
-      const width = LANE_WIDTH * boss.lanes.length * 0.5;
-      for (let i = 0; i < 3; i++) {
-        const z = boss.z - (i + 1) * 1.65;
-        const tips = [project(center - width, 0.75, z + 1.8), project(center, 0.74, z),
-          project(center + width, 0.75, z + 1.8)];
-        path(tips);
-        ctx.strokeStyle = i === 0 ? '#ffecbc' : '#ffc37381';
-        ctx.lineWidth = 3 - i * 0.45;
-        ctx.stroke();
-      }
-      return;
-    }
     if (boss.kind !== 'laser') return;
     const flash = Math.max(0, 1 - boss.age / boss.duration);
     ctx.save();
@@ -6162,6 +6494,7 @@ function createBossScene(game, ctx, camera) {
     const cue = bossTelegraph(boss);
     cues.world(cue);
     drawCarrierStrike(boss);
+    if (boss.kind === 'birdKing') drawKingWind(ctx, boss, project);
     if (boss.special) drawSpecial(boss);
     const weak = boss.phase === 'vulnerable';
     const escaping = boss.phase === 'breakaway';
@@ -6180,16 +6513,15 @@ function createBossScene(game, ctx, camera) {
       ? clamp(1 - (boss.time - boss.hitAt) * 3.9, 0, 1) ** 2 * (boss.elbow?.direction ?? 0) * 0.32 : 0;
     const bank = won ? -boss.age + recoil : boss.phase === 'attack' ? 0 :
       Math.sin(boss.time * 2.6) * 0.055 + Math.sin(turn * Math.PI) * side * 0.38 + recoil;
-    const ram = boss.kind === 'ram';
-    const width = ram && boss.phase === 'attack' ? boss.lanes.length * LANE_WIDTH / 7.44 :
-      lerp(1, ram ? 0.52 : 0.75, turn);
+    const width = lerp(1, 0.75, turn);
     const yaw = boss.kind === 'carrier' ? Math.PI : turn * side * Math.PI;
     const pose = aircraftPose(boss.x, y, boss.z, bank, width, yaw);
     const mount = vertex => project(...pose(vertex));
     drawHazard(boss, pose);
     if (escaping) drawBreakaway(boss, y);
     ctx.globalAlpha = won ? clamp(1 - boss.age * 1.1, 0, 1) : 1;
-    drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
+    if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
+    else drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
     if (weak) {
       const charge = boss.age / boss.duration;
       const beat = 0.5 + Math.sin(boss.age * (5 + 12 * charge ** 2)) * 0.5;
@@ -7023,7 +7355,7 @@ function createScene(game, ctx, camera) {
 
   }
 
-  function drawRowObjects() {
+  function drawRowObjects(near = -Infinity, far = Infinity) {
     const objects = [];
     for (const row of game.rows) {
       const z = row.wz - game.distance;
@@ -7052,6 +7384,7 @@ function createScene(game, ctx, camera) {
 
     objects.sort((a, b) => b.z - a.z);
     for (const object of objects) {
+      if (object.z < near || object.z >= far) continue;
       if (object.kind === 'cloud') drawCloudObject(object.cell, object.z);
       else if (object.kind === 'coin') drawCoin(object.coin, object.z);
       else if (object.kind === 'item') drawItem(object.item, object.z);
@@ -8123,8 +8456,11 @@ function createScene(game, ctx, camera) {
   }
 
   function drawBirdWarning() {
-    if (!game.birdWarning || (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED)) return;
-    const { row, cell } = game.birdWarning;
+    if (game.state !== STATE.PLAYING && game.state !== STATE.PAUSED) return;
+    for (const warning of game.birdWarnings) drawBirdWarningTile(warning);
+  }
+
+  function drawBirdWarningTile({ row, cell }) {
     const z = row.wz - game.distance;
     const target = birdAt(cell, 0).x;
     if (cell.shattered || z < 0 || Math.abs(target) > TRACK_HALF) return;
@@ -8136,7 +8472,7 @@ function createScene(game, ctx, camera) {
     ctx.strokeStyle = 'rgba(250,107,125,' + lerp(0.60, 0.76, urgency) + ')';
     ctx.lineCap = 'round';
     ctx.setLineDash([dash, dash * 0.66]);
-    ctx.lineDashOffset = -game.runSeconds * 124;
+    ctx.lineDashOffset = -(game.boss?.time ?? game.runSeconds) * 124;
     ctx.beginPath();
     // Inset the outline slightly from the edges of the destination tile.
     for (const [side, depth] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -8268,8 +8604,15 @@ function createScene(game, ctx, camera) {
       drawParticles();
     } else {
       drawTrack();
-      if (game.boss) drawBossBattle();
-      else {
+      if (game.boss) {
+        const king = game.boss.kind === 'birdKing';
+        if (king) drawRowObjects(game.boss.z);
+        drawBossBattle();
+        if (king) {
+          drawRowObjects(-Infinity, game.boss.z);
+          drawBirdWarning();
+        }
+      } else {
         drawFinishZone();
         drawRowObjects();
         drawBirdWarning();
@@ -9158,7 +9501,7 @@ function resetWorld(skipCourse = false) {
   game.particles = [];
   game.bolts = [];
   game.shockwaves = [];
-  game.birdWarning = null;
+  game.birdWarnings = [];
   game.crash = null;
   game.shake = 0;
   game.shakeX = 0;
@@ -9175,6 +9518,8 @@ function changeLane(dir) {
   const next = clamp(game.player.targetLane + dir, 0, LANE_COUNT - 1);
   if (next === game.player.targetLane) return;
   if (game.boss && bossScoutElbow(game.boss, game.player, next)) {
+    sound.elbow();
+    sound.hit();
     sound.coin();
     game.shake = 4;
     updateHud();
@@ -9219,7 +9564,7 @@ function tryBossAction() {
   const result = bossAction(game.boss, game.player);
   if (!result) return;
   if (result === 'launch') sound.defense();
-  else sound.noise(0.23, 0.055, 620, 'bandpass');
+  else sound.elbow();
   updateHud();
 }
 
@@ -9348,7 +9693,7 @@ function beginRun(replayRoute = false) {
 
 function enterBoss() {
   game.boss = createBoss(game.level.number);
-  sound.playBossMusic(game.boss.kind);
+  sound.playBossMusic(game.boss.kind === 'birdKing' ? 'ram' : game.boss.kind);
   game.state = STATE.PLAYING;
   game.rows = [];
   game.track = null;
@@ -9367,7 +9712,7 @@ function enterBoss() {
   game.camX = 0;
   game.viewOffsetX = 0;
   game.viewHorizon = game.horizonBase;
-  game.birdWarning = null;
+  game.birdWarnings = [];
   game.particles = [];
   game.bolts = [];
   game.shockwaves = [];
@@ -9785,7 +10130,7 @@ function checkRowCollisions(previousX, previousY) {
 }
 
 function updateBirds(previousX) {
-  game.birdWarning = null;
+  game.birdWarnings = [];
   for (const row of game.rows) {
     const z = row.wz - game.distance;
     if (z < 0 || z > BIRD_ATTACK_DISTANCE) continue;
@@ -9796,7 +10141,7 @@ function updateBirds(previousX) {
       const fraction = step > 0 ? clamp((row.wz - BIRD_ATTACK_DISTANCE - game.prevDistance) / step, 0, 1) : 1;
       cell.flightDirection = birdDirection(cell.lane, lerp(previousX, game.player.x, fraction));
     }
-    game.birdWarning ??= { row, cell };
+    game.birdWarnings.push({ row, cell });
   }
 }
 
@@ -9849,9 +10194,21 @@ function updateBossFight(dt) {
   game.prevDistance = game.distance;
   game.distance += game.speed * dt;
   game.invuln = Math.max(0, game.invuln - dt);
+  const { x: previousX, y: previousY } = game.player;
   updatePlayer(dt);
   const boss = game.boss;
-  const event = advanceBoss(boss, dt, game.player, game.speed);
+  const event = advanceBoss(boss, dt, game.player, game.speed, previousX);
+  if (boss.kind === 'birdKing') {
+    if (boss.kingRows.length) {
+      for (const { depth, ...row } of boss.kingRows) game.rows.push({ ...row, wz: game.distance + depth });
+      boss.kingRows.length = 0;
+    }
+    game.rows = game.rows.filter(row => row.wz > game.distance - 8);
+    updateBirds(previousX);
+    checkRowCollisions(previousX, previousY);
+    const wind = boss.kingAttack?.kind === 'tornado';
+    game.weather.blend = damp(game.weather.blend, wind ? 0.67 : 0, 2, dt);
+  }
   if (event === 'scoutCollision') {
     playBattleHit(sound, event);
     startCrash(impactReason(event));
@@ -9859,6 +10216,18 @@ function updateBossFight(dt) {
     damageHalf(impactReason(event), null, event);
   }
   switch (event) {
+    case 'kingCue':
+      if (boss.kingAttack.kind === 'flock') {
+        sound.tone(615, 0.66, 'triangle', 0.13, -390);
+        sound.tone(1040, 0.48, 'sine', 0.055, -280, 0.08);
+      } else {
+        sound.noise(0.6, 0.1, 950, 'bandpass');
+      }
+      break;
+    case 'kingCloudBeat':
+    case 'kingRelease':
+      if (boss.kingAttack.kind !== 'flock') sound.noise(0.83, 0.14, 670, 'lowpass');
+      break;
     case 'specialWarning':
       sound.tone(295 + boss.special.beat * 83,0.17,'triangle',0.09,185);
       break;
@@ -9874,10 +10243,6 @@ function updateBossFight(dt) {
     case 'fire':
     case 'laserCollision':
       playBossDischarge(sound, boss.kind);
-      break;
-    case 'shockWarning':
-      sound.tone(174, 0.23, 'triangle', 0.13, -45);
-      sound.tone(460, 0.16, 'triangle', 0.14, 400, Math.max(0, boss.duration - 0.46));
       break;
     case 'dodgeFire':
       sound.noise(0.18, 0.075, 530, 'bandpass');

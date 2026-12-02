@@ -42,7 +42,7 @@ test('a tracking missile withholds directions until lock and parry uses the real
 test('whole-track floor and ceiling attacks show different responses and floor attacks time the jump', () => {
   const boss = createBoss(15);
   const player = { x: 0, y: 0 };
-  Object.assign(boss, { phase: 'shockwave', duration: 0.96, age: 0 });
+  Object.assign(boss, { phase: 'specialWarn', duration: 0.96, age: 0, special: {key: 'flak', beat: 1, height: 'low', lanes: [0, 1, 2, 3, 4]} });
   assert.deepEqual(telegraphResponse(bossTelegraph(boss), player), { kind: 'jump', ready: false });
   boss.age = 0.59;
   assert.deepEqual(telegraphResponse(bossTelegraph(boss), player), { kind: 'jump', ready: true });
@@ -53,16 +53,8 @@ test('whole-track floor and ceiling attacks show different responses and floor a
   assert.deepEqual(telegraphResponse(bossTelegraph(carrier), player), { kind: 'stayLow' });
 });
 
-test('ram and deck cannon cues remain aligned with the instant damage starts', () => {
-  const ram = createBoss(15);
+test('deck cannon cues remain aligned with the instant damage starts', () => {
   const player = { x: 0, y: 0 };
-  Object.assign(ram, { phase: 'attack', lanes: [1, 2, 3], age: 0, fromZ: 34, duration: 0.8 });
-  const cue = bossTelegraph(ram);
-  assert.equal(cue.active, false);
-  assert.equal(advanceBoss(ram, cue.remaining - 0.002, player, 25), null);
-  assert.equal(advanceBoss(ram, 0.004, player, 25), 'ramCollision');
-  assert.equal(bossTelegraph(ram).resolved, true);
-
   const carrier = createBoss(20);
   Object.assign(carrier, { phase: 'patrol', time: 7, carrierStrike: { lanes: [1, 2], warnedAt: 7, impactAt: 8.22, firing: false } });
   assert.ok(Math.abs(bossTelegraph(carrier).remaining - 1.22) < 1e-9);

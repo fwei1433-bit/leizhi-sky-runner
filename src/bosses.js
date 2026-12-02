@@ -1,5 +1,6 @@
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, damp, easeInOutCubic, lerp } from './math.js';
+import { CLOUD_LENGTH, KING_PATTERNS, createKingAttack, kingTier, launchKingAttack, kingAttackDuration, advanceKingAttack } from './bird-king.js';
 import { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } from './boss-specials.js';
 
 export const BOSSES = Object.freeze({
@@ -7,8 +8,8 @@ export const BOSSES = Object.freeze({
     guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
   10: { kind: 'missile', name: '琥珀武装机', hp: 4, color: '#ffbb57',
     guide: '第一发变蓝时按 S 弹反。避开后续攻势，待武装机降温时结算回击。' },
-  15: { kind: 'ram', name: '赤翼突击机', hp: 4, color: '#ff7961',
-    guide: '变道躲开冲撞，飞跃尾流。突击机力竭后，追到侧面按 F。' },
+  15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
+    guide: '留意鸟群、交替封路的低云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
   20: { kind: 'carrier', name: '云鲸运输机', hp: 5, color: '#87f4e1',
     guide: '从相邻航道肘击侦察机收集零件。运输机虚弱时，每 3 个零件可按 F 发射导弹。' }
 });
@@ -20,7 +21,6 @@ const ELBOW_REQUIRED_TIME = ELBOW_IMPACT_TIME + 0.05;
 const FAR_Z = 34;
 const FORMATION_Z = 0.26;
 const ELBOW_Z = 0.74;
-export const RAM_END_Z = 8.8;
 export const PARRY_WINDOW = 0.49;
 export const PERFECT_PARRY_WINDOW = 0.16;
 export const LASER_PULSES = 6;
@@ -50,7 +50,6 @@ export function chooseLaserLanes(previous, fired, random) {
   });
   return eligible[Math.floor(random() * eligible.length)];
 }
-export const SHOCKWAVE_CLEARANCE = 0.97;
 export const SCOUT_SPEED = 27;
 const SCOUT_REACH = ROW_GAP / 2;
 const SCOUT_FORMATIONS = [[0, 2], [0, 3], [0, 4], [1, 3], [1, 4], [2, 4]];
@@ -80,7 +79,7 @@ export function createBoss(number, random = Math.random) {
     x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
     salvo: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
-    scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
+    kingAttack: null, kingCursor: 0, kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
   };
 }
@@ -95,10 +94,6 @@ function phase(boss, name, duration) {
 
 export function laneAt(x) {
   return clamp(Math.round(x / LANE_WIDTH + (LANE_COUNT - 1) / 2), 0, LANE_COUNT - 1);
-}
-
-function attackCenter(boss) {
-  return (LANE_CENTERS[boss.lanes[0]] + LANE_CENTERS[boss.lanes.at(-1)]) / 2;
 }
 
 function contiguousLanes(lane, width, random) {
@@ -117,16 +112,6 @@ function warnLaser(boss) {
   return 'warning';
 }
 
-function warnRam(boss, player) {
-  boss.hitPlayer = false;
-  const wide = boss.hp <= 2;
-  boss.lanes = contiguousLanes(laneAt(player.x), wide ? 4 : 3, boss.random);
-  const center = attackCenter(boss);
-  boss.weakLane = laneAt(center - Math.sign(center) * 0.01);
-  phase(boss, 'warning', wide ? 1.43 : 1.15);
-  return 'warning';
-}
-
 function startRound(boss, player) {
   boss.round++;
   boss.salvo = 0;
@@ -138,11 +123,18 @@ function startRound(boss, player) {
     phase(boss, 'patrol', Infinity);
     return null;
   }
-  if (boss.kind === 'ram' && boss.round % 3 !== 1) {
-    boss.weakLane = laneAt(player.x);
-    return startSpecial(boss, player);
+  if (boss.kind === 'birdKing') {
+    boss.kingCursor = 0;
+    boss.weakLane = clamp(laneAt(player.x), 1, 3);
+    return startKingPattern(boss);
   }
   return startSalvo(boss, player);
+}
+
+function startKingPattern(boss) {
+  boss.kingAttack = createKingAttack(KING_PATTERNS[boss.kingCursor], kingTier(boss), boss.random, boss.x, boss.z);
+  phase(boss, 'kingWindup', boss.kingAttack.windup);
+  return 'kingCue';
 }
 
 function startSpecial(boss, player) {
@@ -158,7 +150,6 @@ function nextSpecialBeat(boss, player) {
 
 function startSalvo(boss, player) {
   if (boss.kind === 'laser') return warnLaser(boss);
-  if (boss.kind === 'ram') return warnRam(boss, player);
   boss.lanes = [laneAt(player.x)];
   boss.reflectedHit = false;
   phase(boss, 'warning', 0.76);
@@ -167,7 +158,7 @@ function startSalvo(boss, player) {
 
 function finishAssault(boss) {
   boss.bodyContact = false;
-  const weakTime = boss.kind === 'ram' ? 4.72 : boss.hp <= 2 ? 6.31 : 6.65;
+  const weakTime = boss.hp <= 2 ? 6.31 : 6.65;
   phase(boss, 'vulnerable', weakTime);
   return 'weak';
 }
@@ -178,7 +169,7 @@ function hitBoss(boss) {
   boss.hitAt = boss.time;
   boss.hitPosition = { x: boss.x, z: boss.z, side: boss.phase === 'vulnerable' ? boss.elbow.direction : 0 };
   if (boss.hp === 0) phase(boss, 'victory', 1.25);
-  else if (boss.kind === 'laser' || boss.kind === 'ram') phase(boss, 'breakaway', 0.46);
+  else if (boss.kind === 'laser' || boss.kind === 'birdKing') phase(boss, 'breakaway', 0.46);
   else if (boss.kind === 'missile') phase(boss, 'retreat', 0.49);
   else phase(boss, 'carrierRecovery', 0.52);
   return 'bossHit';
@@ -380,7 +371,7 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
   boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 7, dt);
   // Offset in the player's frame of reference. At formation distance both
   // aircraft travel at the same speed, so the enemy never drifts behind.
-  const closingSpeed = Math.min(forwardSpeed * (boss.kind === 'ram' ? 0.105 : 0.29),
+  const closingSpeed = Math.min(forwardSpeed * 0.29,
     Math.max(1.25, (boss.z - FORMATION_Z) * 5));
   boss.z = Math.max(FORMATION_Z, boss.z - closingSpeed * dt);
 
@@ -402,19 +393,6 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
   return stillBeside ? hitBoss(boss) : 'elbowMiss';
 }
 
-export function ramContactTime(boss) {
-  const travel = Math.max(0, boss.fromZ - RAM_END_Z);
-  return travel <= 1.5 ? 0 : boss.duration * (1 - 1.5 / travel) ** (1 / 1.45);
-}
-
-function advanceRam(boss, player, elapsed) {
-  boss.z = lerp(boss.fromZ, RAM_END_Z, clamp(boss.age / boss.duration, 0, 1) ** 1.45);
-  const struck = boss.age > ramContactTime(boss) && !boss.hitPlayer && boss.lanes.includes(laneAt(player.x));
-  if (struck) boss.hitPlayer = true;
-  if (elapsed) phase(boss, 'shockwave', boss.hp <= 2 ? 0.83 : 0.96);
-  return struck ? 'ramCollision' : elapsed ? 'shockWarning' : null;
-}
-
 function fireLaser(boss, player) {
   const overflow = boss.age - boss.duration;
   phase(boss, 'attack', LASER_FLASH_TIME);
@@ -432,27 +410,43 @@ function finishLaser(boss) {
   return event;
 }
 
-export function advanceBoss(boss, dt, player, forwardSpeed) {
+export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
   boss.time += dt;
   boss.age += dt;
   const elapsed = boss.age >= boss.duration;
   const easing = easeInOutCubic(clamp(boss.age / boss.duration, 0, 1));
-  if (boss.kind === 'carrier') {
+  if (boss.kind === 'birdKing' && (boss.phase === 'kingWindup' || boss.phase === 'kingAttack')) {
+    if (boss.kingAttack.kind !== 'tornado') boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 2.1, dt);
+  } else if (boss.kind === 'carrier') {
     boss.x = Math.sin(boss.time * 0.53) * LANE_WIDTH * 0.82;
   } else if (boss.kind === 'laser' && boss.phase === 'warning') {
     boss.x = damp(boss.x, LANE_CENTERS[boss.weakLane], 6.8, dt);
     if (elapsed) boss.x = LANE_CENTERS[boss.weakLane];
-  } else if (boss.kind !== 'laser' && (boss.phase === 'warning' || boss.phase === 'attack')) {
-    const aim = boss.kind === 'ram' ? attackCenter(boss) : LANE_CENTERS[boss.lanes[0]] * 0.55;
-    boss.x = damp(boss.x, aim, 6, dt);
+  } else if (boss.kind === 'missile' && boss.phase === 'warning') {
+    boss.x = damp(boss.x, LANE_CENTERS[boss.lanes[0]] * 0.55, 6, dt);
   }
 
   switch (boss.phase) {
+    case 'kingWindup': {
+      if (!elapsed) return null;
+      const attack = boss.kingAttack;
+      if (attack.kind === 'clouds') {
+        const patches = launchKingAttack(attack, boss.random);
+        boss.kingRows.push(...patches.slice(0, CLOUD_LENGTH));
+        attack.secondPatch = patches.slice(CLOUD_LENGTH);
+      }
+      phase(boss, 'kingAttack', kingAttackDuration(attack, Math.max(1, forwardSpeed ?? 30)));
+      return 'kingRelease';
+    }
+    case 'kingAttack': {
+      const event = advanceKingAttack(boss, dt, player, previousX, (forwardSpeed ?? 30) * dt);
+      if (event || !elapsed) return event;
+      boss.kingAttack = null;
+      if (++boss.kingCursor < KING_PATTERNS.length) return startKingPattern(boss);
+      return finishAssault(boss);
+    }
     case 'specialWarn': {
       const special = boss.special;
-      if (boss.kind === 'ram' && special.beat === SPECIALS[special.key].beats - 1) {
-        boss.z = lerp(boss.fromZ, RAM_END_Z, clamp(boss.age / boss.duration, 0, 1) ** 1.45);
-      }
       if (!elapsed) return null;
       phase(boss, 'specialFire', 0.21);
       if (!specialConnects(special, laneAt(player.x), player.y ?? 0)) return 'specialFire';
@@ -472,21 +466,10 @@ export function advanceBoss(boss, dt, player, forwardSpeed) {
     case 'warning':
       if (!elapsed) return null;
       if (boss.kind === 'laser') return fireLaser(boss, player);
-      if (boss.kind === 'missile') {
-        boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
-        phase(boss, 'inbound', 1.40);
-      } else {
-        const flashTime = boss.hp <= 2 ? 0.71 : 0.80;
-        phase(boss, 'attack', flashTime);
-      }
+      boss.missile = { kind: 'incoming', x: boss.x, z: boss.z };
+      phase(boss, 'inbound', 1.40);
       return 'fire';
-    case 'attack': return boss.kind === 'laser' ? elapsed ? finishLaser(boss) : null : advanceRam(boss, player, elapsed);
-    case 'shockwave': {
-      if (!elapsed) return null;
-      const struck = (player.y ?? 0) < SHOCKWAVE_CLEARANCE;
-      const transition = finishAssault(boss);
-      return struck ? 'shockCollision' : transition;
-    }
+    case 'attack': return elapsed ? finishLaser(boss) : null;
     case 'inbound':
       boss.missile.x = damp(boss.missile.x, player.x, 6.5, dt);
       boss.missile.z = boss.z * Math.max(0, 1 - boss.age / boss.duration);
@@ -529,6 +512,10 @@ export function bossPrompt(boss, player) {
   const { kind, phase: state } = boss;
   if (state === 'arrival') return { text: boss.guide };
   if (state === 'victory') return { text: '目标击败' };
+  if (boss.kingAttack) {
+    const text = { flock: '鸟群来袭', clouds: '交替低云', tornado: '蛇形龙卷风' }[boss.kingAttack.kind];
+    return { text };
+  }
   if (boss.special) {
     const special = boss.special, info = SPECIALS[special.key];
     const hint = special.height === 'high' ? '保持低空' : special.height === 'low' ? '准备飞跃' : info.hint;
@@ -561,7 +548,6 @@ export function bossPrompt(boss, player) {
   }
   if (state === 'warning' || state === 'attack') {
     if (kind === 'laser') return { text: '激光 ' + (boss.salvo + 1) + ' / ' + LASER_PULSES + ' · 离开粉红航道' };
-    if (kind === 'ram') return { text: '突击机锁定 · 离开橙色航道' };
     return { text: '第一发 · 追踪导弹正在锁定' };
   }
   if (state === 'inbound') {
@@ -579,6 +565,5 @@ export function bossPrompt(boss, player) {
     return { text: '第 ' + index + ' 发 · ' + (locked ? '红色准星已锁定 · 变道或飞跃' : '红色导弹追踪中，等准星锁定') };
   }
   if (state === 'salvoEnd') return { text: boss.reflectedHit ? '武装机过热 · 回击命中' : '武装机过热 · 等待下一次弹反机会' };
-  if (state === 'shockwave') return { text: '贴地冲击波 · ' + (boss.duration - boss.age <= 0.52 ? '现在飞跃！' : '准备飞跃') };
   return { text: '对方正在拉开距离' };
 }

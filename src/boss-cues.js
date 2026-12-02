@@ -80,24 +80,6 @@ export function createBossCues(game, ctx, camera) {
     }
   }
 
-  function drawWake(cue, depth, power) {
-    // A low rolling front curls as it closes, with open air above it.
-    const lower = [];
-    const upper = [];
-    const left = LANE_CENTERS[cue.lanes[0]] - LANE_WIDTH * 0.5;
-    const right = LANE_CENTERS[cue.lanes.at(-1)] + LANE_WIDTH * 0.5;
-    for (let i = 0; i <= 32; i++) {
-      const x = left + (right - left) * i / 32;
-      const z = depth + Math.sin(i * 0.66 - power * 4) * 0.36;
-      lower.push(project(x, 0.05, z - 0.28));
-      upper.push(project(x, 0.33 + Math.sin(i * 0.61 + power * 8) ** 2 * 0.42, z));
-    }
-    polygon([...upper, ...lower.reverse()]);
-    ctx.fillStyle = cue.color + '72';
-    ctx.fill();
-    illuminated(upper, cue.color, PLASMA, 1.5 + power * 2.1);
-  }
-
   function drawBurst(x, z, cue, power) {
     const high = cue.height === 'high';
     const base = high ? cue.clearance : 0.03;
@@ -157,30 +139,22 @@ export function createBossCues(game, ctx, camera) {
     if (cue?.lanes) {
       const power = cueProgress(cue);
       const depth = cue.active ? 0 : 24 * (1 - power) ** 1.18;
-      const flame = cue.symbol === 'wake' || (cue.symbol === 'vortex' && cue.height === 'low');
-      if (flame) drawWake(cue, depth, power);
-      else for (const lane of cue.lanes) {
+      for (const lane of cue.lanes) {
         const x = LANE_CENTERS[lane];
         switch (cue.symbol) {
           case 'laser':
             if (!cue.active) paintLaserLane(x, power);
             break;
-          case 'wings':
-            drawLightGate(x, depth, cue, power);
-            break;
-          case 'vortex':
-            drawBurst(x, depth, cue, power);
-            break;
           case 'mine':
           case 'burst':
+            if (cue.height === 'high') drawLightGate(x, depth, cue, power);
             drawBurst(x, depth, cue, power);
             break;
           case 'missile':
             if (!cue.tracking) drawImpactRing(x, 0.045, 0, cue, power);
             break;
           case 'cannon':
-          case 'ram':
-            drawImpactRing(x, 0.045, 0, cue, cue.symbol === 'ram' ? 0.6 + power * 0.4 : power);
+            drawImpactRing(x, 0.045, 0, cue, power);
             break;
         }
       }

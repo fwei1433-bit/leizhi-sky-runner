@@ -1,5 +1,5 @@
 import { GRAVITY, JUMP_VELOCITY, LANE_CENTERS } from './config.js';
-import { bossCanParry, laneAt, LASER_PULSES, PERFECT_PARRY_WINDOW, ramContactTime, SCOUT_SPEED, SHOCKWAVE_CLEARANCE } from './bosses.js';
+import { bossCanParry, laneAt, LASER_PULSES, PERFECT_PARRY_WINDOW, SCOUT_SPEED } from './bosses.js';
 import { LOW_SPECIAL_CLEARANCE, HIGH_SPECIAL_CLEARANCE, SPECIALS } from './boss-specials.js';
 import { clamp } from './math.js';
 
@@ -25,12 +25,6 @@ export function bossTelegraph(boss) {
       active: strike.firing, resolved: strike.hit
     };
   }
-  if (boss.phase === 'shockwave') {
-    return {
-      lanes: ALL_LANES, height: 'low', clearance: SHOCKWAVE_CLEARANCE, color: '#ffb65d', symbol: 'wake',
-      remaining: ageLeft(boss), lead: boss.duration, active: false
-    };
-  }
   if (boss.phase === 'dodge' && boss.missile) {
     return {
       lanes: boss.lanes, height: 'low', clearance: boss.missile.clearance, color: '#ff986c',
@@ -47,15 +41,11 @@ export function bossTelegraph(boss) {
   }
   if (boss.phase === 'warning' || boss.phase === 'attack') {
     if (boss.kind === 'missile') return { symbol: 'parry', ready: false, acquiring: true, remaining: ageLeft(boss), lead: boss.duration };
-    const ram = boss.kind === 'ram';
     const firing = boss.phase === 'attack';
-    const contact = ram && firing ? ramContactTime(boss) : 0;
     return {
-      lanes: boss.lanes, height: 'any', color: ram ? '#ffab62' : '#ff78ac', symbol: ram ? 'ram' : 'laser',
-      remaining: firing ? Math.max(0, contact - boss.age) : ageLeft(boss),
-      lead: firing && ram ? Math.max(0.05, contact) : boss.duration,
-      active: firing && (!ram || boss.age >= contact), resolved: (firing && !ram) || boss.hitPlayer,
-      beat: ram ? undefined : boss.salvo, beats: ram ? undefined : LASER_PULSES
+      lanes: boss.lanes, height: 'any', color: '#ff78ac', symbol: 'laser',
+      remaining: firing ? 0 : ageLeft(boss), lead: boss.duration,
+      active: firing, resolved: firing, beat: boss.salvo, beats: LASER_PULSES
     };
   }
   if (boss.phase === 'dodgeWarning') return { symbol: 'incoming', remaining: ageLeft(boss), lead: boss.duration };
