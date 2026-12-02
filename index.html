@@ -122,11 +122,11 @@
   </div>
 </div>
 
-<div class="lightning-cue hidden" id="lightningCue" aria-hidden="true">
-  <svg viewBox="0 0 64 64">
-    <circle cx="32" cy="32" r="27" fill="#201649" stroke="#a28ad0" stroke-opacity=".5" stroke-width="2"/>
-    <path class="charge-bolt" d="M34.5 14 21 34h9l-.5 16L44 28h-9.4z"/>
+<div class="lightning-cue hidden" id="lightningCue" role="timer" aria-label="距离落雷">
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+    <path d="M13.6 1.5 4 13.4h6L9.7 22.5l10.4-13h-6.5z"/>
   </svg>
+  <span id="lightningCountdown">3.0s</span>
 </div>
 
 <section id="bossHud" class="boss-hud" aria-label="Boss 战状态" hidden>
@@ -163,10 +163,10 @@
 
 <div class="screen start-screen" id="startScreen">
   <main class="flight-menu">
+    <div class="aircraft-grip" id="aircraftGrip" role="region" aria-label="直升机展示，按住左右拖动旋转">
+      <span>按住左右拖动</span>
+    </div>
     <section class="home-menu" id="homeMenu" aria-label="游戏首页">
-      <div class="aircraft-grip" id="aircraftGrip" role="region" aria-label="直升机展示，按住左右拖动旋转">
-        <span>按住左右拖动</span>
-      </div>
       <header class="home-title">
         <h1>类直</h1>
         <p>云海疾行</p>
@@ -185,6 +185,7 @@
           </button>
         </nav>
         <div class="home-actions">
+          <button id="wardrobeMode" type="button">换装</button>
           <button id="settingsMode" type="button">设置</button>
           <button id="exitGame" type="button">退出游戏</button>
         </div>
@@ -195,6 +196,14 @@
       <button class="menu-back" id="menuBack" type="button">← 返回首页</button>
       <span class="menu-wordmark">类直</span>
     </div>
+
+    <section class="wardrobe-menu" id="wardrobeMenu" aria-labelledby="wardrobeHeading" hidden>
+      <header class="wardrobe-heading">
+        <h2 id="wardrobeHeading">换装</h2>
+        <p id="wardrobeCurrent" role="status"></p>
+      </header>
+      <div class="livery-cards" id="liveryCards" role="group" aria-label="选择直升机皮肤"></div>
+    </section>
 
     <section id="levelMenu" class="campaign-menu" aria-labelledby="campaignHeading" hidden>
       <header class="campaign-header">

@@ -10,7 +10,7 @@ import { getLevel, flightSpeed, levelDistance, levelStars } from '../src/levels.
 import { coinPickupFraction } from '../src/coins.js';
 import { LEVEL_ROUTE, projectMapPoint } from '../src/level-map.js';
 import { createWeather, warningPulse } from '../src/weather.js';
-import { activateField, chargeStrength, fieldStatus, resolveCharge, scheduleCharge } from '../src/lightning.js';
+import { activateField, chargeCountdown, chargeStrength, fieldStatus, resolveCharge, scheduleCharge } from '../src/lightning.js';
 
 function seededRandom(seed) {
   return () => {
@@ -289,11 +289,20 @@ test('a charge warns for 3 s, resolves once, and fades only if blocked', () => {
   const field = activateField(null, 5);
   const blocked = scheduleCharge(3, 0.4);
   assert.ok(Math.abs(blocked.strikeAt - blocked.warnsAt - 3) < 1e-9);
+  assert.equal(chargeCountdown(blocked, 3.39), null);
+  const starting = chargeCountdown(blocked, blocked.warnsAt);
+  assert.equal(starting.progress, 0);
+  assert.ok(Math.abs(starting.remaining - 3) < 1e-9);
+  const halfway = chargeCountdown(blocked, 4.9);
+  assert.ok(Math.abs(halfway.remaining - 1.5) < 1e-9);
+  assert.ok(Math.abs(halfway.progress - 0.5) < 1e-9);
+  assert.equal(chargeCountdown(blocked, blocked.strikeAt), null);
   assert.equal(chargeStrength(blocked, 3.4), 0);
   assert.ok(Math.abs(chargeStrength(blocked, 4.9) - 0.5) < 1e-9);
   assert.equal(resolveCharge(blocked, 6.39, field), null);
   // The update sees the strike after the grace period due to frame timing.
   assert.equal(resolveCharge(blocked, 6.43, field), 'blocked');
+  assert.equal(chargeCountdown(blocked, 6.43), null);
   assert.equal(resolveCharge(blocked, 6.44, field), null);
   assert.ok(chargeStrength(blocked, 6.45) > chargeStrength(blocked, 6.8));
   assert.equal(chargeStrength(blocked, 7), 0);

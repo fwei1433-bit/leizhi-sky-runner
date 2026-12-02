@@ -33,6 +33,13 @@ export function scheduleCharge(now, delay) {
   return { warnsAt, strikeAt: warnsAt + WARNING_TIME, result: null, fadeUntil: 0 };
 }
 
+export function chargeCountdown(charge, now) {
+  if (!charge || charge.result || now < charge.warnsAt || now >= charge.strikeAt) return null;
+  const remaining = charge.strikeAt - now;
+  const progress = (now - charge.warnsAt) / (charge.strikeAt - charge.warnsAt);
+  return { remaining, progress };
+}
+
 export function resolveCharge(charge, now, field, covered = false) {
   if (charge.result || now + EPSILON < charge.strikeAt) return null;
   charge.result = fieldBlocks(field, charge.strikeAt) || covered ? 'blocked' : 'strike';

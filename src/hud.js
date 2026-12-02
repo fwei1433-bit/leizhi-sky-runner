@@ -1,6 +1,5 @@
 import { MAX_HP, DIFFICULTIES, STATE, LEVEL_SECONDS } from './config.js';
-import { FIELD_TIME, fieldStatus } from './lightning.js';
-import { warningPulse } from './weather.js';
+import { FIELD_TIME, chargeCountdown, fieldStatus } from './lightning.js';
 import { bossPrompt } from './bosses.js';
 
 const COIN_GAIN_DURATION = 0.74;
@@ -137,16 +136,17 @@ export function createHud(game, dom) {
     dom.defenseStatus.textContent = phase === 'ready' ? '已就绪' :
       (phase === 'active' ? '防御中 ' : '冷却 ') + remaining.toFixed(1) + 's';
 
-    const charge = game.weather.charge;
-    const warning = enabled && warningPulse(charge, now);
-    const urgent = warning && charge.strikeAt - now <= FIELD_TIME - 0.12;
+    const warning = enabled ? chargeCountdown(game.weather.charge, now) : null;
+    const urgent = Boolean(warning && warning.remaining <= FIELD_TIME - 0.12);
     dom.lightningCue.classList.toggle('hidden', !warning);
+    dom.lightningCue.classList.toggle('urgent', urgent);
     dom.defenseBtn.classList.toggle('lightning-urgent', urgent);
     if (!warning) return;
 
-    dom.lightningCue.style.setProperty('--cue-scale', (1 + warning.progress ** 2.3 * 0.48).toFixed(3));
-    dom.lightningCue.style.setProperty('--cue-glow', (warning.glow * (0.25 + 0.75 * warning.progress ** 1.7)).toFixed(3));
-    dom.lightningCue.classList.toggle('urgent', urgent);
+    dom.lightningCue.style.setProperty('--cue-progress', (warning.progress * 100).toFixed(2) + '%');
+    const seconds = Math.ceil(warning.remaining * 10 - 1e-8) / 10;
+    const text = seconds.toFixed(1) + 's';
+    if (dom.lightningCountdown.textContent !== text) dom.lightningCountdown.textContent = text;
   }
 
   return { updateBuffHud, updateHud, updateBossHud, showCoinGain, updateDifficultyUI, updateLightningHud };

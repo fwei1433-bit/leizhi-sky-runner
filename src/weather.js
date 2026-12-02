@@ -1,5 +1,5 @@
 import { clamp, lerp, damp } from './math.js';
-import { scheduleCharge, WARNING_TIME } from './lightning.js';
+import { chargeCountdown, scheduleCharge, WARNING_TIME } from './lightning.js';
 
 export function createWeather(profile, random = Math.random, deadline = Infinity) {
   const intensity = clamp(profile.severity / 1.28, 0, 1);
@@ -38,8 +38,9 @@ export function createWeather(profile, random = Math.random, deadline = Infinity
 }
 
 export function warningPulse(charge, now) {
-  if (!charge || now < charge.warnsAt || charge.result) return null;
-  const progress = clamp((now - charge.warnsAt) / WARNING_TIME, 0, 1);
+  const countdown = chargeCountdown(charge, now);
+  if (!countdown) return null;
+  const { progress } = countdown;
   const phase = 2.55 * progress + 5.35 * progress ** 2.7;
-  return { progress, beat: Math.floor(phase), glow: (0.5 + 0.5 * Math.cos(phase * Math.PI * 2)) ** 1.6 };
+  return { progress, beat: Math.floor(phase) };
 }

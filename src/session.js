@@ -1,8 +1,10 @@
 import { LANE_CENTERS, MAX_HP, DIFFICULTIES, DEFAULT_DIFFICULTY, STATE } from './config.js';
+import { DEFAULT_LIVERY } from './helicopter-livery.js';
 
 export function createSession() {
   return {
     difficultyKey: DEFAULT_DIFFICULTY,
+    liveryKey: DEFAULT_LIVERY,
     diff: DIFFICULTIES[DEFAULT_DIFFICULTY],
     W: 1,
     H: 1,

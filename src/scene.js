@@ -9,7 +9,7 @@ import {
 } from './config.js';
 import { TAU, clamp, lerp, rand, easeOutCubic, easeInOutCubic } from './math.js';
 
-import { drawHelicopter } from './helicopter.js';
+import { createFlightHelicopter } from './helicopter.js';
 import { birdAt } from './track.js';
 import { fieldStatus } from './lightning.js';
 import { createBossScene, meleeWingPoint } from './boss-scene.js';
@@ -20,6 +20,7 @@ export function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
   const terrain = createLandRenderer(game, camera);
   const { draw: drawBossBattle, drawCueOverlay } = createBossScene(game, ctx, camera);
+  const drawAircraft = createFlightHelicopter(game, ctx);
   const drawPanorama = createPanorama(game, ctx, project);
   const mistCanvas = document.createElement('canvas');
   const mistContext = mistCanvas.getContext('2d');
@@ -1221,6 +1222,7 @@ export function createScene(game, ctx, camera) {
   function drawPlayer() {
     if (game.state === STATE.OVER) return;
     if (game.state === STATE.CRASHING && game.crash && game.crash.exploded) return;
+    const lightsOn = Math.sin(game.worldTime * (game.hp === 1 ? 13 : 7)) > 0;
 
     if (game.state === STATE.CRASHING && game.crash) {
       const t = clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1);
@@ -1232,7 +1234,7 @@ export function createScene(game, ctx, camera) {
       ctx.scale(scale, scale * (1 - t * 0.18));
       ctx.shadowColor = 'rgba(255, 181, 123, .56)';
       ctx.shadowBlur = 6;
-      drawAircraft(true);
+      drawAircraft(game.rotorAngle, lightsOn);
       ctx.restore();
       return;
     }
@@ -1307,7 +1309,7 @@ export function createScene(game, ctx, camera) {
     const takeoff = game.state === STATE.TAKEOFF ? Math.sin(Math.PI * game.intro.climb) : 0;
     ctx.scale(scaleUp * (1 - 0.09 * takeoff), scaleUp * (1 + 0.21 * takeoff));
 
-    drawAircraft(false);
+    drawAircraft(game.rotorAngle, lightsOn);
     const swing = game.boss?.elbow;
     if (swing) {
       let target;
@@ -1398,16 +1400,6 @@ export function createScene(game, ctx, camera) {
     ctx.ellipse(0, 0, radius * 0.86, radius * 0.63, -0.13, 0, TAU);
     ctx.stroke();
     ctx.restore();
-  }
-
-  function drawAircraft(crashing) {
-    drawHelicopter(ctx, {
-      rotorAngle: game.rotorAngle,
-      rotorSpeed: game.rotorSpeed,
-      damaged: game.hp === 1,
-      crashing,
-      worldTime: game.worldTime
-    });
   }
 
   function drawParticles() {

@@ -1,6 +1,6 @@
 import { clamp } from './math.js';
 
-export function createShowcaseRenderer() {
+export function createShowcaseRenderer(highDetail = false) {
   const canvas = document.createElement('canvas');
   const painter = canvas.getContext('2d');
   let pixels;
@@ -22,7 +22,7 @@ export function createShowcaseRenderer() {
     const projected = [];
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
 
-    for (const { triangles, transform } of layers) {
+    for (const { triangles, transform, materials } of layers) {
       const cache = new Map();
       function point(vertex) {
         if (cache.has(vertex)) return cache.get(vertex);
@@ -35,7 +35,8 @@ export function createShowcaseRenderer() {
         const glow = Math.max(0, -0.34 * xLight + 0.79 * ny - 0.51 * zLight) ** 22;
         const p = { x: view.x, y: view.y, inverseDepth: 1 / view.depth,
           light: 0.60 + 0.36 * diffuse + 0.12 * Math.max(0, ny), glow,
-          reflection: clamp(ny + 0.52, 0, 1) };
+          reflection: clamp(ny + 0.52, 0, 1),
+          u: vertex.u, v: vertex.v };
         left = Math.min(left, p.x);
         top = Math.min(top, p.y);
         right = Math.max(right, p.x);
@@ -43,14 +44,16 @@ export function createShowcaseRenderer() {
         cache.set(vertex, p);
         return p;
       }
-      for (const [a, b, c, paint] of triangles) projected.push([point(a), point(b), point(c), paint]);
+      for (const [a, b, c, slot] of triangles) {
+        const paint = materials ? materials[slot] : slot;
+        if (paint) projected.push([point(a), point(b), point(c), paint]);
+      }
     }
 
-    // Rasterize only the aircraft's bounding rectangle at a higher sample
-    // rate. The depth buffer resolves skids, blades and overlapping fittings.
+    // The depth buffer resolves skids, blades and overlapping fittings.
     left = Math.floor(left) - 2;
     top = Math.floor(top) - 2;
-    const sample = Math.min(1.75, pixelRatio * 1.4);
+    const sample = highDetail ? Math.min(2.5, pixelRatio * 1.5) : Math.min(1.75, pixelRatio * 1.4);
     const width = Math.ceil((right - left + 2) * sample);
     const height = Math.ceil((bottom - top + 2) * sample);
     prepare(width, height);
@@ -81,6 +84,7 @@ export function createShowcaseRenderer() {
       const waSlope = (cx - bx) / area;
       const wbSlope = (ax - cx) / area;
       const [ar, ag, ab] = shade(a, paint), [br, bg, bb] = shade(b, paint), [cr, cg, cb] = shade(c, paint);
+      const texture = a.u === undefined ? undefined : paint[4];
       const da = a.inverseDepth - c.inverseDepth;
       const db = b.inverseDepth - c.inverseDepth;
       for (let y = y0; y <= y1; y++) {
@@ -92,11 +96,36 @@ export function createShowcaseRenderer() {
           if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) continue;
           const depth = c.inverseDepth + wa * da + wb * db;
           if (depth <= depths[index]) continue;
+          let r = wa * ar + wb * br + wc * cr;
+          let g = wa * ag + wb * bg + wc * cg;
+          let bColor = wa * ab + wb * bb + wc * cb;
+          if (texture) {
+            const u = (wa * a.u * a.inverseDepth + wb * b.u * b.inverseDepth + wc * c.u * c.inverseDepth) / depth;
+            const v = (wa * a.v * a.inverseDepth + wb * b.v * b.inverseDepth + wc * c.v * c.inverseDepth) / depth;
+            const { width, height, data: rgba } = texture.image;
+            const tx = clamp(Math.floor(u * width), 0, width - 1);
+            const ty = clamp(Math.floor(v * height), 0, height - 1);
+            const texel = (ty * width + tx) * 4;
+            const alpha = rgba[texel + 3] / 255;
+            if (texture.surface) {
+              if (alpha) {
+                const light = wa * a.light + wb * b.light + wc * c.light;
+                const sheen = paint[3] * (70 * (wa * a.glow + wb * b.glow + wc * c.glow) +
+                  26 * (wa * a.reflection + wb * b.reflection + wc * c.reflection));
+                r += (Math.min(255, rgba[texel] * light + sheen) - r) * alpha;
+                g += (Math.min(255, rgba[texel + 1] * light + sheen * 1.08) - g) * alpha;
+                bColor += (Math.min(255, rgba[texel + 2] * light + sheen * 1.18) - bColor) * alpha;
+              }
+            } else {
+              const under = colors[index];
+              if (!alpha || !under) continue;
+              r = r * rgba[texel] / 255 * alpha + (under & 255) * (1 - alpha);
+              g = g * rgba[texel + 1] / 255 * alpha + ((under >>> 8) & 255) * (1 - alpha);
+              bColor = bColor * rgba[texel + 2] / 255 * alpha + ((under >>> 16) & 255) * (1 - alpha);
+            }
+          }
           depths[index] = depth;
-          const r = (wa * ar + wb * br + wc * cr + 0.5) | 0;
-          const g = (wa * ag + wb * bg + wc * cg + 0.5) | 0;
-          const b = (wa * ab + wb * bb + wc * cb + 0.5) | 0;
-          colors[index] = 0xff000000 | (b << 16) | (g << 8) | r;
+          colors[index] = 0xff000000 | ((bColor + 0.5) << 16) | ((g + 0.5) << 8) | ((r + 0.5) | 0);
         }
       }
     }
