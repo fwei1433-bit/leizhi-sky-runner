@@ -1,6 +1,7 @@
 import { MAX_HP, DIFFICULTIES, STATE, LEVEL_SECONDS } from './config.js';
 import { FIELD_TIME, fieldStatus } from './lightning.js';
 import { warningPulse } from './weather.js';
+import { bossPrompt } from './bosses.js';
 
 const COIN_GAIN_DURATION = 0.74;
 const COIN_GAIN_GROUP_WINDOW = 0.14;
@@ -19,9 +20,10 @@ export function createHud(game, dom) {
   }
 
   function updateHud(force = false) {
-    dom.distanceLabel.textContent = game.level ? '剩余时间' : '航程';
+    const boss = game.boss;
+    dom.distanceLabel.textContent = boss ? '交战时间' : game.level ? '剩余时间' : '航程';
     dom.distanceUnit.textContent = game.level ? 's' : 'm';
-    dom.distanceText.textContent = game.level
+    dom.distanceText.textContent = boss ? boss.time.toFixed(1) : game.level
       ? Math.max(0, LEVEL_SECONDS - game.runSeconds).toFixed(1)
       : game.runScore.toLocaleString('en-US');
     dom.coinText.textContent = game.coinsCollected.toLocaleString('en-US');
@@ -59,6 +61,40 @@ export function createHud(game, dom) {
     }
 
     updateBuffHud(force);
+    updateBossHud();
+  }
+
+  function updateBossHud() {
+    const boss = game.boss;
+    const fighting = Boolean(boss && game.state === STATE.PLAYING);
+    dom.bossHud.hidden = !fighting;
+    if (!fighting) {
+      dom.bossAction.hidden = true;
+      return;
+    }
+    const prompt = bossPrompt(boss, game.player);
+    dom.bossHud.style.setProperty('--boss-color', boss.color);
+    dom.bossName.textContent = boss.name;
+    dom.bossHp.textContent = boss.hp + ' / ' + boss.maxHp;
+    if (dom.bossMeter.childElementCount !== boss.maxHp) {
+      const cells = Array.from({ length: boss.maxHp }, () => document.createElement('span'));
+      dom.bossMeter.replaceChildren(...cells);
+    }
+    for (const [index, cell] of Array.from(dom.bossMeter.children).entries()) {
+      cell.classList.toggle('filled', index < boss.hp);
+    }
+    if (dom.bossPrompt.textContent !== prompt.text) dom.bossPrompt.textContent = prompt.text;
+    dom.bossCharge.hidden = prompt.charge === undefined;
+    if (!dom.bossCharge.hidden) dom.bossChargeMeter.value = prompt.charge;
+    dom.bossParts.hidden = boss.kind !== 'carrier';
+    dom.bossParts.textContent = '零件 ' + boss.parts + ' / 3';
+    dom.bossAction.hidden = !prompt.action;
+    if (prompt.action) {
+      dom.bossAction.dataset.ready = String(prompt.ready ?? true);
+      dom.bossActionLabel.textContent = prompt.action;
+      dom.bossActionKey.textContent = prompt.key;
+      dom.bossAction.setAttribute('aria-keyshortcuts', prompt.key);
+    }
   }
 
   function showCoinGain(amount) {
@@ -88,7 +124,7 @@ export function createHud(game, dom) {
 
   function updateLightningHud() {
     const now = game.runSeconds;
-    const enabled = game.diff.lightning !== false;
+    const enabled = !game.boss && game.diff.lightning !== false;
     dom.defenseBtn.hidden = !enabled;
     const { phase, progress, remaining } = fieldStatus(game.field, now);
     dom.defenseBtn.dataset.phase = phase;
@@ -109,5 +145,5 @@ export function createHud(game, dom) {
     dom.lightningCue.classList.toggle('urgent', urgent);
   }
 
-  return { updateBuffHud, updateHud, showCoinGain, updateDifficultyUI, updateLightningHud };
+  return { updateBuffHud, updateHud, updateBossHud, showCoinGain, updateDifficultyUI, updateLightningHud };
 }

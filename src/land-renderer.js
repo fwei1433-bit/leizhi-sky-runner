@@ -36,6 +36,7 @@ const FRAGMENT = `
   uniform vec2 uTile;
   uniform float uTerrain;
   uniform float uStorm;
+  uniform vec3 uPanorama;
   varying vec3 vSurface;
   varying vec3 vLocal;
   varying float vDepth;
@@ -75,6 +76,10 @@ const FRAGMENT = `
     vec3 air = mix(vec3(0.66, 0.72, 0.75), vec3(0.275, 0.20, 0.32), uStorm);
     float haze = 1.0 - exp(-vDepth * (0.00142 + uStorm * 0.0011));
     float opacity = 1.0 - smoothstep(540.0, 715.0, vDepth);
+    // Only replace geometry far away where the illustration covers the sky.
+    // At that distance buildings and their supporting ground fade together.
+    float paintedSky = smoothstep(uPanorama.y, uPanorama.y + uPanorama.z, gl_FragCoord.y);
+    opacity *= 1.0 - uPanorama.x * paintedSky * smoothstep(105.0, 220.0, vDepth);
     color = mix(color * mix(vec3(1.0), vec3(0.60, 0.43, 0.69), uStorm), air, haze);
     gl_FragColor = vec4(color, opacity);
   }
@@ -147,7 +152,7 @@ export function createLandRenderer(game, camera) {
   function setup() {
     const program = makeProgram(gl);
     const uniforms = Object.fromEntries(
-      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm']
+      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm', 'Panorama']
         .map(name => [name, gl.getUniformLocation(program, 'u' + name)])
     );
     const indices = terrainIndices();
@@ -205,7 +210,7 @@ export function createLandRenderer(game, camera) {
     gl.vertexAttribPointer(state.surface, 3, gl.FLOAT, false, STRIDE, 12);
   }
 
-  function render(ctx) {
+  function render(ctx, panorama) {
     if (gl.isContextLost()) return false;
     const ratio = Math.min(1, 1120 / game.W, 690 / game.H);
     const w = Math.max(1, Math.round(game.W * ratio));
@@ -230,6 +235,8 @@ export function createLandRenderer(game, camera) {
     gl.uniform2f(uniforms.Offset, 2 * game.viewOffsetX / game.W, 2 * (view.horizon - game.viewHorizon) / game.H);
     gl.uniform3f(uniforms.Camera, view.height, view.cos, view.sin);
     gl.uniform1f(uniforms.Storm, game.weather?.blend ?? 0);
+    const skyline = panorama ? h * (1 - panorama.bottom / game.H) : h;
+    gl.uniform3f(uniforms.Panorama, panorama?.opacity ?? 0, skyline, h * 0.06);
     gl.uniform1i(uniforms.Land, 0);
     gl.activeTexture(gl.TEXTURE0);
 

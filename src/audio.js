@@ -10,6 +10,8 @@ const IMPACT_SOUND_TIME = 0.74;
 
 export function createAudio(dom) {
   const music = document.getElementById('flightMusic');
+  const cruiseTrack = music.getAttribute('src');
+  let theme = 'cruise';
   const crashData = fetch(document.getElementById('crashEffect').src)
     .then(response => response.ok ? response.arrayBuffer() : null)
     .catch(() => null);
@@ -19,6 +21,31 @@ export function createAudio(dom) {
   let fadeFrame = 0;
   let crashBuffer = null;
   let crashSource = null;
+  let rotorBuffer, rotorSource, lastRotorRate = -1;
+
+  function startRotor() {
+    if (!sound.ready || rotorSource) return;
+    const ac = sound.ac;
+    if (!rotorBuffer) {
+      const length = Math.round(ac.sampleRate);
+      rotorBuffer = ac.createBuffer(1,length,ac.sampleRate);
+      const channel = rotorBuffer.getChannelData(0), noise = sound.noiseBuf.getChannelData(0);
+      // Seventeen blade passes in an integer-length loop, each with a short pressure transient.
+      for (let i=0;i<length;i++) {
+        const t=i/length, phase=(17*t)%1, pulse=Math.exp(-phase*6.2);
+        channel[i] = pulse*(0.032*Math.sin(2*Math.PI*68*t)+0.012*Math.sin(2*Math.PI*119*t)+0.006*noise[i]);
+      }
+    }
+    rotorSource=ac.createBufferSource(); rotorSource.buffer=rotorBuffer; rotorSource.loop=true;
+    rotorSource.connect(sound.effectsGain);
+    rotorSource.playbackRate.value=0.8; lastRotorRate=-1;
+    rotorSource.start();
+  }
+
+  function stopRotor() {
+    if (!rotorSource) return;
+    rotorSource.stop(); rotorSource.disconnect(); rotorSource=null;
+  }
 
   const sound = {
     ac: null,
@@ -88,13 +115,34 @@ export function createAudio(dom) {
       if (newFlight) {
         this.pauseMusic(true);
         this.stopCrashEffect();
+        if (theme !== 'cruise') {
+          music.src = cruiseTrack;
+          theme = 'cruise';
+        }
       }
       this.init();
       music.muted = this.muted;
+      startRotor();
       music.play().catch(() => {});
     },
 
+    playBossMusic(kind) {
+      this.pauseMusic(true);
+      this.stopCrashEffect();
+      if (theme !== kind) music.src = music.dataset[kind];
+      theme = kind;
+      this.playMusic();
+    },
+
+    rotorSpeed(speed) {
+      const rate = Math.min(1.48, Math.max(0.36, speed / 37));
+      if (!rotorSource || Math.abs(rate-lastRotorRate)<0.018) return;
+      lastRotorRate=rate;
+      rotorSource.playbackRate.setTargetAtTime(rate,this.ac.currentTime,0.1);
+    },
+
     pauseMusic(reset = false) {
+      stopRotor();
       cancelAnimationFrame(fadeFrame);
       fadeFrame = 0;
       music.pause();
@@ -153,6 +201,7 @@ export function createAudio(dom) {
       this.tone(300, 0.055, 'sine', 0.017, 90);
     },
     crashFall() {
+      stopRotor();
       if (!music.paused) {
         const start = performance.now();
         const initialVolume = music.volume;
@@ -172,6 +221,10 @@ export function createAudio(dom) {
 
     crashImpact() {
       if (crashBuffer) playCrashPart(IMPACT_START, crashBuffer.duration, IMPACT_SOUND_TIME);
+      this.tone(95, 0.50, 'sine', 0.16, -66);
+      this.noise(0.31, 0.07, 1800, 'bandpass', 0.07);
+      this.tone(714, 0.18, 'triangle', 0.033, -235, 0.34);
+      this.tone(463, 0.15, 'triangle', 0.024, -112, 0.53);
     },
 
     stopCrashEffect() {

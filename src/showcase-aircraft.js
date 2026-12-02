@@ -1,12 +1,12 @@
 import { TAU, clamp, lerp } from './math.js';
 import { createShowcaseRenderer } from './showcase-renderer.js';
 
-const pearl = [229, 231, 219, 0.28];
-const red = [179, 57, 43, 0.38];
-const belly = [66, 80, 83, 0.25];
+const pearl = [250, 238, 200, 0.28];
+const red = [246, 98, 73, 0.38];
+const belly = [54, 84, 99, 0.25];
 const metal = [127, 144, 146, 0.48];
 const trim = [35, 48, 54, 0.22];
-const glass = [27, 60, 83, 1.18];
+const glass = [44, 123, 151, 1.18];
 const gold = [238, 184, 109, 0.20];
 const port = [247, 74, 69, 0.88];
 const starboard = [77, 222, 180, 0.86];
@@ -154,6 +154,14 @@ function addCabinDetails(mesh, shell, engine) {
       panel(mesh, engine, side, [[z, 0.06], [z + 0.068, 0.06], [z + 0.018, 0.56], [z + 0.086, 0.56]], trim, 0.011);
     }
     const angle = (value = 0) => side === 1 ? value : Math.PI - value;
+    // Painted wing badge and curved canopy glint sit on the actual fuselage.
+    for (let feather = 0; feather < 3; feather++) {
+      const z = 0.31 + feather * 0.10, h = -0.35 + feather * 0.045;
+      panel(mesh, shell, side, [[z,h], [z+0.085,h+0.02],
+        [z+0.05,h+0.14], [z+0.135,h+0.16]], pearl, 0.016);
+    }
+    panel(mesh, shell, side, [[-1.55,0.60],[-1.46,0.56],[-1.32,1.05],[-1.22,1.06]],
+      [155,224,230,0.8],0.021);
     const doorSeam = [[-0.68, -0.09], [-0.66, -0.56], [-0.60, -0.73], [0.18, -0.73], [0.26, -0.47], [0.285, -0.09]];
     const [firstZ, firstAngle] = doorSeam[0];
     const door = [shell(firstZ, angle(firstAngle), 0.008).position];

@@ -10,8 +10,13 @@
 <body>
 <canvas id="game" aria-label="云海疾行游戏画面"></canvas>
 <div id="vignette"></div>
-<audio id="flightMusic" src="./assets/flight-bgm.m4a" preload="none" loop></audio>
+<audio id="flightMusic" src="./assets/flight-bgm.m4a" data-laser="./assets/music-laser.wav" data-missile="./assets/music-missile.wav" data-ram="./assets/music-ram.wav" data-carrier="./assets/music-carrier.wav" preload="none" loop></audio>
 <audio id="crashEffect" src="./assets/crash-effect.wav" preload="none"></audio>
+<div hidden aria-hidden="true">
+  <img id="sky-day" src="./assets/sky-day.jpg" alt="">
+  <img id="sky-sunset" src="./assets/sky-sunset.jpg" alt="">
+  <img id="sky-night" src="./assets/sky-night.jpg" alt="">
+</div>
 
 <div class="hud hidden" id="hud">
   <div class="hud-left">
@@ -70,6 +75,17 @@
     <path class="charge-bolt" d="M34.5 14 21 34h9l-.5 16L44 28h-9.4z"/>
   </svg>
 </div>
+
+<section id="bossHud" class="boss-hud" aria-label="Boss 战状态" hidden>
+  <div class="boss-heading"><strong id="bossName"></strong><span id="bossHp"></span></div>
+  <div class="boss-meter" id="bossMeter" aria-hidden="true"></div>
+  <p id="bossPrompt"></p>
+  <div id="bossCharge" class="boss-charge" hidden><span>充能</span><progress id="bossChargeMeter" max="1" aria-label="Boss 充能"></progress></div>
+  <span id="bossParts" class="boss-parts" hidden></span>
+</section>
+<button class="boss-action" id="bossAction" type="button" hidden>
+  <span id="bossActionLabel"></span><kbd id="bossActionKey"></kbd>
+</button>
 
 <button class="defense-btn" id="defenseBtn" type="button" data-phase="ready"
   aria-label="开启雷电防御场" aria-keyshortcuts="ArrowDown S" aria-describedby="defenseStatus">
@@ -155,8 +171,9 @@
           <p class="brief-stars" id="levelBriefStars"></p>
           <p class="brief-goal" id="levelBriefCoins"></p>
           <p id="levelBriefTip" aria-live="polite"></p>
-          <button class="primary-btn" id="levelStartBtn" type="button">起飞 <span class="btn-key">SPACE</span></button>
-          <p class="star-guide">紫环金币需跳起拾取。通关得一星，金币达到 70% 得两星、90% 得三星。</p>
+          <button class="primary-btn" id="levelStartBtn" type="button"><span id="levelStartTitle">起飞</span> <span class="btn-key">SPACE</span></button>
+          <button class="ghost-btn replay-route" id="replayRoute" type="button" hidden>重飞 60 秒航线</button>
+          <p class="star-guide">大金币计 5 枚，紫环金币需跳起拾取。通关得一星，收集达到 70% 得两星、90% 得三星。</p>
         </aside>
       </div>
     </section>
@@ -237,7 +254,7 @@
     </div>
     <div class="modal-actions">
       <button class="ghost-btn" id="backToStart" type="button">返回菜单</button>
-      <button class="primary-btn" id="restartBtn" type="button">再次起飞 <span class="btn-key">SPACE</span></button>
+      <button class="primary-btn" id="restartBtn" type="button"><span id="restartTitle">再次起飞</span> <span class="btn-key">SPACE</span></button>
       <button class="ghost-btn hidden" id="nextLevel" type="button">下一关</button>
     </div>
     <p class="screen-note">按 R / Space 也可以直接重新开始</p>
