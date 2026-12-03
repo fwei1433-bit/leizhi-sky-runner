@@ -59,9 +59,9 @@ export function bindInput(game, canvas, dom, audio, controls) {
     if (game.state !== STATE.PLAYING) return;
     if (code === 'ArrowLeft' || code === 'KeyA') changeLane(-1);
     else if (code === 'ArrowRight' || code === 'KeyD') changeLane(1);
-    else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') tryJump();
+    else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') tryJump(code === 'KeyW');
     else if (code === 'ArrowDown' || code === 'KeyS' || key === 's') tryDefense();
-    else if (code === 'KeyF') {
+    else if (code === 'KeyF' && game.boss?.kind !== 'insect') {
       sound.elbow();
       tryBossAction(true);
     }
@@ -142,6 +142,10 @@ export function bindInput(game, canvas, dom, audio, controls) {
   dom.bossAction.addEventListener('click', () => {
     if (consumeStunInput()) return;
     if (game.boss?.kind === 'missile') tryDefense();
+    else if (game.boss?.kind === 'insect') {
+      if (game.boss.phase === 'insectStun') tryJump();
+      else tryDefense();
+    }
     else tryBossAction();
   });
 

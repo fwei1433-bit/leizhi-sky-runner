@@ -1,4 +1,5 @@
 import { drawTelevision, drawTelevisionObjects, drawTelevisionStun } from './television-art.js';
+import { createInsectArt } from './insect-boss-art.js';
 import { drawBirdKing, drawKingWind } from './bird-king-art.js';
 import { createBossCues } from './boss-cues.js';
 import { bossTelegraph, cueProgress } from './boss-telegraph.js';
@@ -195,6 +196,7 @@ export function createBossScene(game, ctx, camera) {
   const { project, getPlayerScreen } = camera;
   const renderer = createShowcaseRenderer();
   const cues = createBossCues(game, ctx, camera);
+  const insectArt = createInsectArt(ctx, project);
 
   function aircraftPose(x, y, z, bank, width, yaw) {
     const sine = Math.sin(bank), cosine = Math.cos(bank);
@@ -533,6 +535,10 @@ export function createBossScene(game, ctx, camera) {
 
   function draw() {
     const boss = game.boss;
+    if (boss.kind === 'insect') {
+      insectArt.draw(boss, game.crash?.t ?? 0);
+      return;
+    }
     ctx.save();
     const cue = bossTelegraph(boss);
     cues.world(cue);
@@ -679,6 +685,10 @@ export function createBossScene(game, ctx, camera) {
   }
 
   return { draw, drawCueOverlay() {
+    if (game.boss.kind === 'insect') {
+      insectArt.playerEffect(game.boss, game.player);
+      return;
+    }
     if (game.boss.kind === 'television') drawTelevisionStun(ctx, game.boss, getPlayerScreen(), game.W);
     cues.screen(game.boss);
   } };

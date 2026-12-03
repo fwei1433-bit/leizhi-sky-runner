@@ -1,4 +1,5 @@
 import { advanceTelevision, advanceTelevisionParts, startTelevision } from './television.js';
+import { advanceInsect, createInsect, hitRedBug, insectPrompt, parryInsect, strikeInsect } from './insect-boss.js';
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, damp, easeInOutCubic, lerp } from './math.js';
 import { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKingAttack, releaseKingCloudPatch, kingAttackDuration, advanceKingAttack } from './bird-king.js';
@@ -11,8 +12,8 @@ export const BOSSES = Object.freeze({
     guide: '避开齿轮。眩晕时快速连按任意键，两次挣脱后从侧面追近按 F。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
     guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
-  20: { kind: 'carrier', name: '云鲸运输机', hp: 5, color: '#87f4e1',
-    guide: '从相邻航道肘击侦察机收集零件。运输机虚弱时，每 3 个零件可按 F 发射导弹。' }
+  20: { kind: 'insect', name: '镰翼虫皇', hp: 100, color: '#d7a6fc',
+    guide: '避开黑虫，等红虫飞到身侧时变道撞碎。虫皇冲来时按 S，弹反三次后连按 W。' }
 });
 
 const CHECKPOINT_KEY = 'skyRunnerBossCheckpoints';
@@ -79,7 +80,8 @@ export function createBoss(number, random = Math.random) {
   const spec = BOSSES[number];
   return {
     ...spec, maxHp: spec.hp, random, time: 0, phase: 'arrival', age: 0, duration: 2.65,
-    x: 0, z: spec.kind === 'carrier' ? 42 : FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
+    x: 0, z: FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
+    insect: spec.kind === 'insect' ? createInsect() : null,
     salvo: 0, tvGears: [], tvParts: [], tvPartTimer: 0.8, tvEscapes: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
     kingAttack: null, kingCursor: 0, kingPatterns: [], kingLastCloudWidth: 0, kingRecentBirdLanes: [], kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
@@ -243,6 +245,18 @@ export function bossScoutElbow(boss, player, nextLane) {
   boss.elbow = { at: boss.time, direction: Math.sign(nextLane - from), duration: ELBOW_TIME, scout };
   boss.parts++;
   return scout;
+}
+
+export function bossCrushInsect(boss, player, nextLane) {
+  return hitRedBug(boss, player, nextLane, phase);
+}
+
+export function bossInsectParry(boss, player) {
+  return parryInsect(boss, player, phase);
+}
+
+export function bossInsectStrike(boss) {
+  return strikeInsect(boss, phase);
 }
 
 function outbound(boss, dt, player) {
@@ -422,6 +436,7 @@ function finishLaser(boss, player) {
 export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
   boss.time += dt;
   boss.age += dt;
+  if (boss.kind === 'insect') return advanceInsect(boss, dt, player, previousX, phase);
   const elapsed = boss.age >= boss.duration;
   const easing = easeInOutCubic(clamp(boss.age / boss.duration, 0, 1));
   if (boss.kind === 'birdKing' && (boss.phase === 'kingWindup' || boss.phase === 'kingAttack')) {
@@ -530,6 +545,7 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
 
 export function bossPrompt(boss, player) {
   const { kind, phase: state } = boss;
+  if (kind === 'insect') return insectPrompt(boss);
   if (state === 'arrival') return { text: boss.guide };
   if (state.startsWith('tv')) return { text: state === 'tvStun'
     ? '连按任意键挣脱，进度 ' + boss.tvTaps + ' / ' + boss.tvRequired : '注意电视机的攻击动作' };

@@ -73,19 +73,29 @@ export function createHud(game, dom) {
       return;
     }
     const prompt = bossPrompt(boss, game.player);
+    const insect = boss.kind === 'insect';
+    const showHp = !insect || boss.phase === 'insectStun';
     dom.bossHud.style.setProperty('--boss-color', boss.color);
+    dom.bossHud.classList.toggle('insect-hud', insect);
     dom.bossName.textContent = boss.name;
-    dom.bossHp.textContent = boss.hp + ' / ' + boss.maxHp;
-    if (dom.bossMeter.childElementCount !== boss.maxHp) {
-      const cells = Array.from({ length: boss.maxHp }, () => document.createElement('span'));
-      dom.bossMeter.replaceChildren(...cells);
-    }
-    for (const [index, cell] of Array.from(dom.bossMeter.children).entries()) {
-      cell.classList.toggle('filled', index < boss.hp);
+    dom.bossHp.hidden = dom.bossMeter.hidden = !showHp;
+    if (showHp) {
+      dom.bossHp.textContent = boss.hp + ' / ' + boss.maxHp;
+      const cells = insect ? 1 : boss.maxHp;
+      if (dom.bossMeter.childElementCount !== cells) {
+        dom.bossMeter.replaceChildren(...Array.from({ length: cells }, () => document.createElement('span')));
+      }
+      if (insect) dom.bossMeter.style.setProperty('--health', boss.hp / boss.maxHp);
+      for (const [index, cell] of Array.from(dom.bossMeter.children).entries()) {
+        cell.classList.toggle('filled', index < boss.hp);
+      }
     }
     if (dom.bossPrompt.textContent !== prompt.text) dom.bossPrompt.textContent = prompt.text;
     dom.bossCharge.hidden = prompt.charge === undefined;
-    if (!dom.bossCharge.hidden) dom.bossChargeMeter.value = prompt.charge;
+    if (!dom.bossCharge.hidden) {
+      dom.bossChargeMeter.value = prompt.charge;
+      dom.bossChargeMeter.setAttribute('aria-label', insect ? '眩晕剩余时间' : 'Boss 充能');
+    }
     dom.bossParts.hidden = boss.kind !== 'carrier';
     if (!dom.bossParts.hidden) {
       const count = Math.min(3, boss.parts);
@@ -94,6 +104,7 @@ export function createHud(game, dom) {
     }
     dom.bossAction.hidden = !prompt.action;
     if (prompt.action) {
+      dom.bossAction.classList.toggle('insect-action', insect);
       dom.bossAction.dataset.ready = String(prompt.ready ?? true);
       dom.bossActionLabel.textContent = prompt.action;
       dom.bossActionKey.textContent = prompt.key;

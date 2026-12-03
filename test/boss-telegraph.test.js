@@ -48,14 +48,14 @@ test('whole-track floor and ceiling attacks show different responses and floor a
   assert.deepEqual(telegraphResponse(bossTelegraph(boss), player), { kind: 'jump', ready: true });
   boss.age = 0.94;
   assert.deepEqual(telegraphResponse(bossTelegraph(boss), player), { kind: 'jump', ready: false });
-  const carrier = createBoss(20);
+  const carrier = Object.assign(createBoss(20), { kind: 'carrier' });
   carrier.special = { key: 'flak', beat: 0, height: 'high', lanes: [0, 1, 2, 3, 4] };
   assert.deepEqual(telegraphResponse(bossTelegraph(carrier), player), { kind: 'stayLow' });
 });
 
 test('deck cannon cues remain aligned with the instant damage starts', () => {
   const player = { x: 0, y: 0 };
-  const carrier = createBoss(20);
+  const carrier = Object.assign(createBoss(20), { kind: 'carrier', z: 42 });
   Object.assign(carrier, { phase: 'patrol', time: 7, carrierStrike: { lanes: [1, 2], warnedAt: 7, impactAt: 8.22, firing: false } });
   assert.ok(Math.abs(bossTelegraph(carrier).remaining - 1.22) < 1e-9);
   advanceBoss(carrier, 1.19, player, 25);
