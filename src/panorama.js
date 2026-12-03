@@ -1,7 +1,7 @@
 import { GROUND } from './geography.js';
 import { clamp } from './math.js';
 
-export function createPanorama(game, ctx, project) {
+export function createPanorama(game, project) {
   const skies = ['day', 'sunset', 'night'].map(name => document.getElementById('sky-' + name));
   const layers = [];
 
@@ -26,7 +26,7 @@ export function createPanorama(game, ctx, project) {
     return layers[index];
   }
 
-  function drawLayer(layer, height, opacity) {
+  function drawLayer(ctx, layer, height, opacity) {
     const drawWidth = game.W + 32;
     const drawHeight = height + 24;
     const naturalWidth = layer.width * drawHeight / layer.height;
@@ -49,7 +49,7 @@ export function createPanorama(game, ctx, project) {
     ctx.drawImage(layer, offset, 0, width, layer.height, -16, -24, drawWidth, drawHeight);
   }
 
-  return function draw() {
+  return function draw(ctx) {
     const clear = 1 - (game.weather?.blend ?? 0);
     if (clear <= 0) return null;
     const horizon = project(0, GROUND, 190).y;
@@ -61,8 +61,8 @@ export function createPanorama(game, ctx, project) {
     const blend = game.level ? 0 : clamp((clock % 1 - 0.91) / 0.09, 0, 1);
     const next = blend ? prepareLayer((index + 1) % 3) : null;
     ctx.save();
-    drawLayer(current, height, clear);
-    if (next) drawLayer(next, height, clear * blend);
+    drawLayer(ctx, current, height, clear);
+    if (next) drawLayer(ctx, next, height, clear * blend);
     ctx.restore();
     return { opacity: clear, bottom: height };
   };

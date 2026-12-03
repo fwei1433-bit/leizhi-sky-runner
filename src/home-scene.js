@@ -158,30 +158,46 @@ export function createLiveryPreview() {
 
 export function createHomeScene(game, ctx, drawGameCloud) {
   const aircraft = createHelicopterModel();
+  const backdrop = document.createElement('canvas');
+  backdrop.width = 0;
+  const skyPainter = backdrop.getContext('2d');
   const banks = [
     [-0.04, 0.39, 0.49, 0.79, 0.0036], [0.92, 0.40, 0.56, 0.90, 0.0033], [0.41, 0.58, 0.55, 0.55, 0.0024],
     [0.07, 0.71, 0.58, 0.88, 0.0064], [0.68, 0.79, 0.82, 0.78, 0.0045], [1.12, 0.75, 0.65, 0.89, 0.0062],
     [0.36, 0.98, 0.90, 0.95, 0.0072], [0.96, 1.01, 0.60, 0.92, 0.0082]
   ].map(([x, y, width, alpha, drift], i) => ({ x, y, width, alpha, drift, sprite: cloudSprite(i + 7) }));
 
-  function drawSky(w, h, time) {
-    const sky = ctx.createLinearGradient(0, 0, w * 0.1, h);
+  function paintBackdrop(w, h) {
+    const sky = skyPainter.createLinearGradient(0, 0, w * 0.1, h);
     sky.addColorStop(0, '#3388cf');
     sky.addColorStop(0.34, '#76beea');
     sky.addColorStop(0.63, '#b9e5f9');
     sky.addColorStop(1, '#8ecbe8');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
+    skyPainter.fillStyle = sky;
+    skyPainter.fillRect(0, 0, w, h);
 
-    const sun = ctx.createRadialGradient(w * 0.81, h * 0.19, 1, w * 0.81, h * 0.19, h * 0.54);
+    const sun = skyPainter.createRadialGradient(w * 0.81, h * 0.19, 1, w * 0.81, h * 0.19, h * 0.54);
     sun.addColorStop(0, 'rgba(255,249,211,.82)');
     sun.addColorStop(0.086, 'rgba(255,246,213,.48)');
     sun.addColorStop(0.33, 'rgba(254,245,222,.19)');
     sun.addColorStop(1, 'rgba(255,250,232,0)');
-    ctx.fillStyle = sun;
-    ctx.fillRect(0, 0, w, h);
+    skyPainter.fillStyle = sun;
+    skyPainter.fillRect(0, 0, w, h);
+  }
 
-    for (const cloud of game.skyClouds.slice(0, 9)) {
+  function drawSky(w, h, time) {
+    const factor = Math.min(1, 960 / w, 540 / h);
+    const width = Math.max(1, Math.round(w * factor));
+    const height = Math.max(1, Math.round(h * factor));
+    if (backdrop.width !== width || backdrop.height !== height) {
+      backdrop.width = width;
+      backdrop.height = height;
+      paintBackdrop(width, height);
+    }
+    ctx.drawImage(backdrop, 0, 0, w, h);
+
+    for (let i = 0; i < Math.min(9, game.skyClouds.length); i++) {
+      const cloud = game.skyClouds[i];
       const x = (((cloud.x + time * cloud.speed) % 1.36 + 1.36) % 1.36 - 0.18) * w;
       drawGameCloud(x, (0.12 + cloud.y * 0.62) * h, Math.min(w, h) * cloud.s * 0.135, cloud.a * 0.7, cloud.ph, 0);
     }

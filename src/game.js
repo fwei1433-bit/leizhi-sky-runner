@@ -54,17 +54,27 @@ let menuTime = 0;
 let lastMenuRender = -Infinity;
 let lastMenuAngle = NaN;
 let frameId = 0;
+let lastFrameState;
+let slowMenuFrames = 0;
+let slowFlightFrames = 0;
 
 function paintShowcase(now = performance.now()) {
   lastMenuAngle = showcaseOrbit.angle;
   lastMenuRender = now;
+  camera.syncResolution();
+  const start = performance.now();
   renderHome(menuTime, lastMenuAngle);
+  if (game.graphicsMode === 'standard') {
+    slowMenuFrames = performance.now() - start > 26 ? slowMenuFrames + 1 : Math.max(0, slowMenuFrames - 1);
+    if (slowMenuFrames >= 10) game.graphicsMode = 'smooth';
+  }
 }
 
 function resize() {
   camera.resize();
   layoutShowcaseGrip();
-  if (game.state === STATE.READY) paintShowcase();
+  if (game.state !== STATE.READY) render();
+  else if (game.skyClouds.length) paintShowcase();
 }
 
 function layoutShowcaseGrip() {
@@ -82,6 +92,7 @@ function resetWorld(skipCourse = false) {
   game.prevDistance = 0;
   game.speed = game.diff.baseSpeed;
   game.boss = null;
+  game.bossPractice = false;
   game.track = skipCourse ? null : createTrack(game.diff, Math.random, game.level);
   game.rows = game.track ? game.track.advance(game.distance) : [];
   game.weather = createWeather(game.diff, Math.random, game.level ? LEVEL_SECONDS - 1.5 : Infinity);
@@ -227,7 +238,7 @@ function setMode(view, focus = true) {
   } else if (view === 'levels') {
     dom.levelGrid.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   } else if (view === 'settings') {
-    dom.musicLevel.focus({ preventScroll: true });
+    dom.settingsMenu.querySelector('summary')?.focus({ preventScroll: true });
   } else if (view === 'wardrobe') {
     dom.liveryCards.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   } else {
@@ -254,7 +265,7 @@ function renderLevelMenu() {
     3: ['海鸟', '海鸟从斜上方飞入。接近两格时，避开红色虚线框标出的航道。'],
     4: ['连续避障', '提前看前方两行，留出变道或飞跃的空间。'],
     5: ['雷电天气', '天空变紫后留意红色闪电提示。它快速闪烁时按 S / ↓ 开启防御。'],
-    18: ['高云警戒', '从本关起，撞上高云会直接坠机。看到高云时提前变道。']
+    18: ['高云警戒', '看到高云时尽早变道，或保持高度飞越整格。撞上高云会损失一格耐久。']
   };
   const [topic, tip] = briefing[number] ?? ['云海巡航', '留意高云、海鸟与雷电预警，沿途收集金币。'];
   const boss = BOSSES[number];
@@ -295,8 +306,13 @@ function returnToMenu() {
   setMode(game.mode);
 }
 
-function beginRun(replayRoute = false) {
+function startDeveloperBoss() {
+  beginRun(false, true);
+}
+
+function beginRun(replayRoute = false, practice = false) {
   cancelShowcaseDrag();
+  const retryPractice = !replayRoute && game.bossPractice && game.level?.number === game.selectedLevel;
   game.level = game.mode === 'levels' ? getLevel(game.selectedLevel) : null;
   game.diff = game.level ?? DIFFICULTIES[game.difficultyKey];
   dom.startScreen.classList.add('hidden');
@@ -306,9 +322,12 @@ function beginRun(replayRoute = false) {
   dom.vignette.classList.remove('danger', 'heal');
   document.body.classList.remove('is-playing');
   const checkpoint = replayRoute === true ? undefined : game.bossCheckpoints[game.level?.number];
-  resetWorld(checkpoint !== undefined);
-  if (checkpoint !== undefined) {
-    game.coinsCollected = Math.min(checkpoint, game.level.coins);
+  const practiceBoss = Boolean(BOSSES[game.level?.number] && (practice || retryPractice));
+  const startAtBoss = checkpoint !== undefined || practiceBoss;
+  resetWorld(startAtBoss);
+  if (startAtBoss) {
+    game.bossPractice = practiceBoss;
+    game.coinsCollected = Math.min(checkpoint ?? 0, game.level.coins);
     enterBoss();
     return;
   }
@@ -384,8 +403,9 @@ function finishGameOver(cleared = false) {
   sound.stopCrashEffect();
   game.runScore = Math.floor(game.distance * 0.72);
   const level = game.level;
-  const stars = cleared ? levelStars(game.coinsCollected, level.coins) : 0;
-  if (cleared) {
+  const earnedStars = cleared && !game.bossPractice;
+  const stars = earnedStars ? levelStars(game.coinsCollected, level.coins) : 0;
+  if (earnedStars) {
     game.levelProgress[level.number - 1] = Math.max(game.levelProgress[level.number - 1], stars);
     saveLevelStars(game.levelProgress);
     renderLevelMenu();
@@ -396,16 +416,20 @@ function finishGameOver(cleared = false) {
   const boss = game.boss;
   dom.resultTitle.textContent = cleared ? (boss ? 'Boss 已击败' : '关卡通过') :
     boss ? 'Boss 挑战失败' : level ? '关卡未通过' : '航程结束';
-  dom.resultStars.classList.toggle('hidden', !cleared);
-  dom.resultStars.textContent = cleared ? '★'.repeat(stars) + '  ' + stars + ' 星' + (stars === 4 ? ' · 全金币' : '') : '';
-  dom.crashReason.textContent = cleared ? (boss ? boss.name + ' · 关卡通过' : level.name + ' · 已生存 60 秒') :
-    (game.crash?.reason ?? '机体坠毁') + (boss ? ' · 终点已存档，可直接重试' : '');
+  dom.resultStars.classList.toggle('hidden', !earnedStars);
+  dom.resultStars.textContent = earnedStars ? '★'.repeat(stars) + '  ' + stars + ' 星' + (stars === 4 ? ' · 全金币' : '') : '';
+  if (game.bossPractice) {
+    dom.crashReason.textContent = cleared ? boss.name + ' · 开发者练习完成' : (game.crash?.reason ?? '机体坠毁') + ' · 可直接重试 Boss 战';
+  } else {
+    dom.crashReason.textContent = cleared ? (boss ? boss.name + ' · 关卡通过' : level.name + ' · 已生存 60 秒') :
+      (game.crash?.reason ?? '机体坠毁') + (boss ? ' · 终点已存档，可直接重试' : '');
+  }
   dom.restartTitle.textContent = boss ? (cleared ? '再战 Boss' : '重试 Boss 战') : '再次起飞';
-  dom.nextLevel.classList.toggle('hidden', !cleared || level.number === LEVEL_COUNT);
+  dom.nextLevel.classList.toggle('hidden', !earnedStars || level.number === LEVEL_COUNT);
   dom.resultExtraLabel.textContent = level ? '金币目标' : '最佳纪录';
   dom.finalDistance.innerHTML = game.runScore.toLocaleString('en-US') + '<em>m</em>';
   dom.finalCoins.textContent = level ? game.coinsCollected + ' / ' + level.coins : game.coinsCollected.toLocaleString('en-US');
-  dom.finalTime.textContent = (game.runSeconds + (boss?.time ?? 0)).toFixed(1) + ' s';
+  dom.finalTime.textContent = ((game.bossPractice ? 0 : game.runSeconds) + (boss?.time ?? 0)).toFixed(1) + ' s';
   dom.finalBest.textContent = level ? Math.floor(game.coinsCollected * 100 / level.coins) + '%' : game.bestDistance.toLocaleString('en-US') + ' m';
   dom.bestText.textContent = game.bestDistance.toLocaleString('en-US');
   dom.startBest.textContent = game.bestDistance.toLocaleString('en-US') + ' m';
@@ -439,20 +463,6 @@ function damageHalf(reason, sourceCell, hitSound) {
   dom.vignette.classList.add('danger');
   updateHud(true);
   return true;
-}
-
-function fatalCloudCollision(reason) {
-  if (game.state !== STATE.PLAYING) return;
-  if (game.hp > 0) {
-    game.hp = 0;
-    game.repairTimer = 0;
-    game.invuln = 999;
-    game.shake = Math.max(game.shake, 20);
-    game.flash = Math.max(game.flash, 0.72);
-    game.flashColor = '255,132,91';
-    updateHud(true);
-  }
-  startCrash(reason);
 }
 
 function startCrash(reason) {
@@ -746,10 +756,6 @@ function checkRowCollisions(previousX, previousY) {
 
       const reason = isBird ? '与海鸟相撞' : high ? '撞上高云' : '擦过低云';
       if (game.invuln > 0 || absorbWithShield(cell)) continue;
-      if (high && game.diff.fatalTallCloud) {
-        fatalCloudCollision(reason);
-        return;
-      }
       if (damageHalf(reason, cell) && isBird) {
         cell.shattered = true;
         spawnFeathers(birdAt(cell, 0));
@@ -1055,7 +1061,8 @@ function saveBest(value) {
 }
 
 function frame(now) {
-  const dt = clamp((now - game.lastT) / 1000, 0, 0.05);
+  const interval = now - game.lastT;
+  const dt = clamp(interval / 1000, 0, 0.05);
   game.lastT = now;
   if (game.state === STATE.READY) {
     const showingAircraft = ['home', 'settings', 'wardrobe'].includes(game.menuView);
@@ -1063,13 +1070,21 @@ function frame(now) {
       const animate = !reducedMotion.matches;
       if (animate) menuTime += dt;
       showcaseOrbit.advance(dt, animate);
-      const interval = showcaseOrbit.held ? 15 : 32;
-      if ((animate || showcaseOrbit.angle !== lastMenuAngle) && now - lastMenuRender >= interval) paintShowcase(now);
+      const menuInterval = showcaseOrbit.held ? 15 : 32;
+      if ((animate || showcaseOrbit.angle !== lastMenuAngle) && now - lastMenuRender >= menuInterval) paintShowcase(now);
     }
   } else {
-    if (game.state !== STATE.PAUSED) update(dt);
-    render();
+    const active = game.state !== STATE.PAUSED && (game.state !== STATE.OVER || game.particles.length > 0);
+    if (active) update(dt);
+    if (game.state === STATE.PLAYING && game.graphicsMode === 'standard') {
+      slowFlightFrames = interval > 27 ? slowFlightFrames + 1 : Math.max(0, slowFlightFrames - 1);
+      if (slowFlightFrames >= 16) game.graphicsMode = 'smooth';
+    } else {
+      slowFlightFrames = 0;
+    }
+    if (active || game.state !== lastFrameState) render();
   }
+  lastFrameState = game.state;
   frameId = requestAnimationFrame(frame);
 }
 
@@ -1095,7 +1110,8 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame
+    beginRun, startDeveloperBoss, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction,
+    setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;
   resetWorld();

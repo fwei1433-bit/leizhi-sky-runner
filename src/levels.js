@@ -33,7 +33,6 @@ export function getLevel(number) {
   return {
     ...profile, number, name: '第 ' + number + ' 关',
     highClouds: number >= 2, birds: number >= 3, lightning: number >= 5,
-    fatalTallCloud: number >= 18,
     coins: bigCoins * 5 + smallCoins,
     bigCoins,
     highCoins: 6 + Math.round(6 * progress),

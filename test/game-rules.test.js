@@ -191,7 +191,6 @@ test('campaign difficulty climbs gradually to the old Level 14 settings', () => 
       assert.ok((next[key] - previous[key]) * Math.sign(last - first) > 0, key);
     }
     assert.ok(flightSpeed(next, 60) > flightSpeed(previous, 60));
-    assert.equal(next.fatalTallCloud, number >= 18);
   }
 });
 

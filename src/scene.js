@@ -1,7 +1,7 @@
 import { KING_CLOUD_FORM_TIME } from './bird-king.js';
 import { drawCrashPlume } from './crash-plume.js';
 import { createLandRenderer } from './land-renderer.js';
-import { drawFallbackLand } from './landscape.js';
+import { createFallbackLand } from './landscape.js';
 import { createGeography } from './geography.js';
 import {
   LANE_COUNT, LANE_WIDTH, TRACK_HALF, RENDER_Z, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE,
@@ -18,10 +18,15 @@ import { drawPilotElbow } from './pilot-elbow.js';
 
 export function createScene(game, ctx, camera) {
   const { fogAlpha, getPlayerScreen, laneCenter, obstacleBand, project, setClimb, launchOffset, groundHeight, crashView } = camera;
-  const terrain = createLandRenderer(game, camera);
+  let terrain;
+  const drawFallbackLand = createFallbackLand(game, project);
   const { draw: drawBossBattle, drawCueOverlay } = createBossScene(game, ctx, camera);
   const drawAircraft = createFlightHelicopter(game, ctx);
-  const drawPanorama = createPanorama(game, ctx, project);
+  const drawPanorama = createPanorama(game, project);
+  const background = document.createElement('canvas');
+  const backgroundPainter = background.getContext('2d', { alpha: false, willReadFrequently: true });
+  let backgroundAt = -Infinity;
+  let backgroundState;
   const mistCanvas = document.createElement('canvas');
   const mistContext = mistCanvas.getContext('2d');
   const weatherColor = (clear, dark, alpha) => {
@@ -30,7 +35,12 @@ export function createScene(game, ctx, camera) {
     return alpha === undefined ? 'rgb(' + channels + ')' : 'rgba(' + channels + ',' + alpha + ')';
   };
 
+  function useGlowBlend() {
+    ctx.globalCompositeOperation = game.graphicsMode === 'smooth' ? 'source-over' : 'screen';
+  }
+
   function buildBackground() {
+    backgroundAt = -Infinity;
     game.geography = createGeography(Math.floor(Math.random() * 0x80000000));
     terrain?.reset();
     game.skyClouds.length = 0;
@@ -60,7 +70,7 @@ export function createScene(game, ctx, camera) {
 
   }
 
-  function drawDecorativeCloud(x, y, size, alpha, seed, detail = 1) {
+  function drawDecorativeCloud(x, y, size, alpha, seed, detail = 1, target = ctx) {
     if (size < 4 || alpha <= 0.005) return;
     const puffs = [
       [-0.34, -0.08, 0.25],
@@ -70,102 +80,104 @@ export function createScene(game, ctx, camera) {
       [-0.05, 0.04, 0.34],
       [-0.43, 0.08, 0.18]
     ];
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(size, size);
-    ctx.globalAlpha = alpha;
+    target.save();
+    target.translate(x, y);
+    target.scale(size, size);
+    target.globalAlpha = alpha;
     // 软阴影
-    ctx.fillStyle = 'rgba(74,143,201,.11)';
-    ctx.beginPath();
-    ctx.ellipse(0.02, 0.09, 0.74, 0.22, 0, 0, TAU);
-    ctx.fill();
+    target.fillStyle = 'rgba(74,143,201,.11)';
+    target.beginPath();
+    target.ellipse(0.02, 0.09, 0.74, 0.22, 0, 0, TAU);
+    target.fill();
     // 云底冷影
-    ctx.fillStyle = 'rgba(113,187,230,.34)';
-    ctx.beginPath();
+    target.fillStyle = 'rgba(113,187,230,.34)';
+    target.beginPath();
     for (const [px, py, pr] of puffs) {
-      ctx.ellipse(px + 0.01, py + 0.055, pr * 1.1, pr * 0.58, 0, 0, TAU);
+      target.ellipse(px + 0.01, py + 0.055, pr * 1.1, pr * 0.58, 0, 0, TAU);
     }
-    ctx.fill();
+    target.fill();
     // 白色云团
-    const grad = ctx.createLinearGradient(0, -0.45, 0, 0.24);
+    const grad = target.createLinearGradient(0, -0.45, 0, 0.24);
     grad.addColorStop(0, weatherColor([255,255,255], [137,117,169]));
     grad.addColorStop(0.48, weatherColor([246,253,255], [86,72,123]));
     grad.addColorStop(1, weatherColor([205,239,255], [46,42,82]));
-    ctx.fillStyle = grad;
-    ctx.beginPath();
+    target.fillStyle = grad;
+    target.beginPath();
     for (const [px, py, pr] of puffs) {
-      ctx.ellipse(px, py, pr * 1.08, pr * 0.8, 0, 0, TAU);
+      target.ellipse(px, py, pr * 1.08, pr * 0.8, 0, 0, TAU);
     }
-    ctx.fill();
+    target.fill();
     // 高光与内部纹理
-    ctx.globalAlpha = alpha * lerp(0.46, 0.10, game.weather?.blend ?? 0);
-    ctx.fillStyle = 'rgba(255,255,255,.95)';
-    ctx.beginPath();
-    ctx.ellipse(-0.08 - seed * 0.06, -0.22, 0.2, 0.105, -0.03, 0, TAU);
-    ctx.ellipse(0.26, -0.14, 0.1, 0.06, 0.1, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(102,178,220,.18)';
-    ctx.lineWidth = 0.018;
+    target.globalAlpha = alpha * lerp(0.46, 0.10, game.weather?.blend ?? 0);
+    target.fillStyle = 'rgba(255,255,255,.95)';
+    target.beginPath();
+    target.ellipse(-0.08 - seed * 0.06, -0.22, 0.2, 0.105, -0.03, 0, TAU);
+    target.ellipse(0.26, -0.14, 0.1, 0.06, 0.1, 0, TAU);
+    target.fill();
+    target.strokeStyle = 'rgba(102,178,220,.18)';
+    target.lineWidth = 0.018;
     if (detail > 0.5) {
       for (let i = 0; i < 3; i++) {
-        ctx.beginPath();
-        ctx.ellipse(-0.2 + i * 0.2, 0.01 + i * 0.005, 0.16, 0.075, 0.02, 0.4, Math.PI - 0.1);
-        ctx.stroke();
+        target.beginPath();
+        target.ellipse(-0.2 + i * 0.2, 0.01 + i * 0.005, 0.16, 0.075, 0.02, 0.4, Math.PI - 0.1);
+        target.stroke();
       }
     }
-    ctx.restore();
+    target.restore();
   }
 
-  function drawSky(spotlight) {
+  function drawSky(spotlight, target) {
     const sunX = game.W * 0.76;
     const sunY = Math.max(game.H * 0.07, game.viewHorizon - game.H * 0.085);
-    const sky = ctx.createLinearGradient(0, 0, 0, game.H);
+    const sky = target.createLinearGradient(0, 0, 0, game.H);
     sky.addColorStop(0, weatherColor([30,112,230], [21,13,35]));
     sky.addColorStop(0.2, weatherColor([51,143,244], [43,28,63]));
     sky.addColorStop(0.42, weatherColor([107,196,255], [66,43,96]));
     sky.addColorStop(0.62, weatherColor([183,234,255], [83,57,113]));
     sky.addColorStop(0.8, weatherColor([230,249,255], [94,64,119]));
     sky.addColorStop(1, weatherColor([180,232,255], [106,78,147]));
-    ctx.fillStyle = sky;
-    ctx.fillRect(-80, -80, game.W + 160, game.H + 160);
+    target.fillStyle = sky;
+    target.fillRect(-80, -80, game.W + 160, game.H + 160);
 
     // 太阳光晕
-    ctx.save();
-    ctx.globalAlpha = 1 - (game.weather?.blend ?? 0);
-    const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, game.H * 0.46);
+    target.save();
+    target.globalAlpha = 1 - (game.weather?.blend ?? 0);
+    const glow = target.createRadialGradient(sunX, sunY, 0, sunX, sunY, game.H * 0.46);
     glow.addColorStop(0, 'rgba(255,253,214,.45)');
     glow.addColorStop(0.14, 'rgba(255,239,158,.2)');
     glow.addColorStop(0.5, 'rgba(255,243,200,.045)');
     glow.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, game.W, game.H);
-    const sun = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, game.H * 0.045);
+    target.fillStyle = glow;
+    target.fillRect(0, 0, game.W, game.H);
+    const sun = target.createRadialGradient(sunX, sunY, 0, sunX, sunY, game.H * 0.045);
     sun.addColorStop(0, 'rgba(255,255,245,.95)');
     sun.addColorStop(0.34, 'rgba(255,244,166,.65)');
     sun.addColorStop(1, 'rgba(255,237,151,0)');
-    ctx.fillStyle = sun;
-    ctx.beginPath();
-    ctx.arc(sunX, sunY, game.H * 0.05, 0, TAU);
-    ctx.fill();
-    ctx.restore();
+    target.fillStyle = sun;
+    target.beginPath();
+    target.arc(sunX, sunY, game.H * 0.05, 0, TAU);
+    target.fill();
+    target.restore();
 
     // 背景贴纸云：一部分在天空，一部分在航道两侧。
-    for (const sc of game.skyClouds) {
+    const smooth = game.graphicsMode === 'smooth';
+    for (let i = 0; i < game.skyClouds.length; i += smooth ? 2 : 1) {
+      const sc = game.skyClouds[i];
       const wrapped = ((sc.x + game.worldTime * sc.speed + game.viewOffsetX / Math.max(game.W, 1) * 0.2) % 1.3 + 1.3) % 1.3;
       const x = (wrapped - 0.15) * game.W + Math.sin(game.worldTime * 0.08 + sc.ph) * 12;
       const y = sc.y * game.H + Math.sin(game.worldTime * 0.12 + sc.ph) * 3;
       const size = sc.s * Math.min(game.W, game.H) * 0.095;
-      drawDecorativeCloud(x, y, size, sc.a, sc.ph, sc.shade);
+      drawDecorativeCloud(x, y, size, sc.a, sc.ph, sc.shade, target);
     }
 
-    const ground = ctx.createLinearGradient(0, game.viewHorizon, 0, game.H + 60);
+    const ground = target.createLinearGradient(0, game.viewHorizon, 0, game.H + 60);
     ground.addColorStop(0, weatherColor([173, 186, 189], [71, 51, 91], 0));
     ground.addColorStop(0.18, weatherColor([165, 182, 183], [70, 49, 89], 0.84));
     ground.addColorStop(1, weatherColor([110, 120, 89], [39, 28, 52]));
-    ctx.fillStyle = ground;
-    ctx.fillRect(-60, game.viewHorizon, game.W + 120, game.H + 120);
-    const panorama = drawPanorama();
-    if (!terrain?.render(ctx, panorama)) drawFallbackLand(ctx, game, project, panorama);
+    target.fillStyle = ground;
+    target.fillRect(-60, game.viewHorizon, game.W + 120, game.H + 120);
+    const panorama = drawPanorama(target);
+    if (!terrain?.render(target, panorama)) drawFallbackLand(target, panorama);
     const climb = game.state === STATE.TAKEOFF ? game.intro.climb : game.state === STATE.READY ? 0 : 1;
     const cover = clamp(climb * 1.42, 0, 1);
     if (cover <= 0.01) return;
@@ -173,7 +185,7 @@ export function createScene(game, ctx, camera) {
     const descent = game.crash ? clamp(game.crash.t / CRASH_DIVE_TIME, 0, 1) : 0;
     const clearing = spotlight ? spotlight.target : game.crash ? crashView(true) : null;
     const opening = spotlight ? spotlight.halfWidth * 3.6 : game.H * (0.1 + descent * 0.3);
-    paintMist(cover, clearing, opening, spotlight ? 0.79 : descent * 0.86);
+    paintMist(cover, clearing, opening, spotlight ? 0.79 : descent * 0.86, target);
 
     // The painted skyline already includes its own distant clouds.
     const horizonCloudAlpha = 1 - (panorama?.opacity ?? 0);
@@ -183,44 +195,70 @@ export function createScene(game, ctx, camera) {
       const y = game.viewHorizon + (0.083 + c.y * 1.6) * game.H;
       const w = c.w * game.W;
       const h = c.h * game.H;
-      ctx.save();
-      ctx.globalAlpha = c.a * cover * 0.36 * horizonCloudAlpha;
-      const cg = ctx.createLinearGradient(0, y - h, 0, y + h * 2);
+      target.save();
+      target.globalAlpha = c.a * cover * 0.36 * horizonCloudAlpha;
+      const cg = target.createLinearGradient(0, y - h, 0, y + h * 2);
       cg.addColorStop(0, weatherColor([255,255,255], [136,118,161]));
       cg.addColorStop(0.5, weatherColor([235,251,255], [70,61,102]));
       cg.addColorStop(1, weatherColor([177,227,248], [49,38,73]));
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.ellipse(x, y + h * 0.35, w, h, 0, 0, TAU);
-      ctx.ellipse(x - w * 0.38, y + h * 0.28, w * 0.45, h * 0.82, 0, 0, TAU);
-      ctx.ellipse(x + w * 0.36, y + h * 0.4, w * 0.5, h * 0.72, 0, 0, TAU);
-      ctx.ellipse(x + w * 0.08, y - h * 0.15, w * 0.38, h * 0.9, 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
+      target.fillStyle = cg;
+      target.beginPath();
+      target.ellipse(x, y + h * 0.35, w, h, 0, 0, TAU);
+      target.ellipse(x - w * 0.38, y + h * 0.28, w * 0.45, h * 0.82, 0, 0, TAU);
+      target.ellipse(x + w * 0.36, y + h * 0.4, w * 0.5, h * 0.72, 0, 0, TAU);
+      target.ellipse(x + w * 0.08, y - h * 0.15, w * 0.38, h * 0.9, 0, 0, TAU);
+      target.fill();
+      target.restore();
     }
 
     // Offset soft foreground wisps break up the deck and drift over mountain feet.
-    for (let i = 0; i < game.cloudBanks.length; i += 2) {
+    for (let i = 0; i < game.cloudBanks.length; i += smooth ? 4 : 2) {
       const c = game.cloudBanks[i];
       const x = c.x * game.W + Math.sin(game.worldTime * 0.086 + c.ph) * game.W * 0.048;
       const y = game.viewHorizon + (0.23 + c.a * 0.39) * game.H;
       const size = Math.min(game.W, game.H) * (0.18 + c.w * 0.73);
       const fade = clearing ? clamp(Math.hypot(x - clearing.x, y - clearing.y) / Math.max(1, opening), 0.07, 1) : 1;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(1, 0.34);
-      const wisp = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+      target.save();
+      target.translate(x, y);
+      target.scale(1, 0.34);
+      const wisp = target.createRadialGradient(0, 0, 0, 0, 0, size);
       wisp.addColorStop(0, weatherColor([246, 253, 255], [161, 135, 197], (0.29 + c.a * 0.25) * cover * fade));
       wisp.addColorStop(1, weatherColor([213, 240, 255], [105, 82, 142], 0));
-      ctx.fillStyle = wisp;
-      ctx.fillRect(-size, -size, size * 2, size * 2);
-      ctx.restore();
+      target.fillStyle = wisp;
+      target.fillRect(-size, -size, size * 2, size * 2);
+      target.restore();
     }
   }
 
-  function paintMist(cover, clearing, opening, strength) {
+  function drawEnvironment(spotlight) {
+    if (terrain === undefined) {
+      terrain = createLandRenderer(game, camera);
+      if (!terrain) game.graphicsMode = 'smooth';
+    }
+    if (game.graphicsMode !== 'smooth') {
+      drawSky(spotlight, ctx);
+      return;
+    }
+    const ratio = Math.min(0.8, 680 / game.W, 420 / game.H);
+    const width = Math.max(1, Math.round(game.W * ratio));
+    const height = Math.max(1, Math.round(game.H * ratio));
+    if (background.width !== width || background.height !== height) {
+      background.width = width;
+      background.height = height;
+      backgroundAt = -Infinity;
+    }
+    if (game.worldTime - backgroundAt >= 1 / 24 || backgroundState !== game.state) {
+      backgroundPainter.setTransform(width / game.W, 0, 0, height / game.H, 0, 0);
+      drawSky(spotlight, backgroundPainter);
+      backgroundAt = game.worldTime;
+      backgroundState = game.state;
+    }
+    ctx.drawImage(background, 0, 0, game.W, game.H);
+  }
+
+  function paintMist(cover, clearing, opening, strength, target) {
     const buffered = clearing && strength > 0.01;
-    const destination = buffered ? mistContext : ctx;
+    const destination = buffered ? mistContext : target;
     if (buffered) {
       const width = Math.max(1, Math.round(game.W * 0.65));
       const height = Math.max(1, Math.round(game.H * 0.65));
@@ -253,7 +291,7 @@ export function createScene(game, ctx, camera) {
       destination.fillRect(clearing.x - opening, clearing.y - opening, opening * 2, opening * 2);
     }
     destination.restore();
-    if (buffered) ctx.drawImage(mistCanvas, 0, 0, game.W, game.H);
+    if (buffered) target.drawImage(mistCanvas, 0, 0, game.W, game.H);
   }
 
   function drawWeatherBolt() {
@@ -266,7 +304,7 @@ export function createScene(game, ctx, camera) {
     const endX = x + Math.sin(strike.seed) * game.W * 0.085;
     const endY = y + game.H * 0.17;
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     ctx.globalAlpha = 0.64 * (1 - elapsed / 0.38) ** 1.45;
     ctx.strokeStyle = '#d3b5ff';
     ctx.shadowColor = '#e1c5ff';
@@ -391,15 +429,13 @@ export function createScene(game, ctx, camera) {
   function drawTrack() {
     const nearZ = -8.2;
     const farZ = RENDER_Z;
-    const leftFar = project(-TRACK_HALF, 0, farZ);
-    const rightFar = project(TRACK_HALF, 0, farZ);
-    const leftNear = project(-TRACK_HALF, 0, nearZ);
-    const rightNear = project(TRACK_HALF, 0, nearZ);
+    const smooth = game.graphicsMode === 'smooth';
+    const dashGap = smooth ? 13 : 6.5;
+    const dashOffset = game.distance % dashGap;
 
     // 空中航道不再绘制玻璃路面，只保留悬浮的航线引导。
     // 这样背景白云始终可见，飞机是真的在天空里飞。
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
 
     // 五条通道的四条内部分界线：远近渐隐的白色虚线。
     for (let l = 1; l < LANE_COUNT; l++) {
@@ -414,15 +450,15 @@ export function createScene(game, ctx, camera) {
       ctx.strokeStyle = divider;
       ctx.lineWidth = 1.8;
       ctx.shadowColor = 'rgba(188,246,255,.65)';
-      ctx.shadowBlur = 8;
+      ctx.shadowBlur = smooth ? 0 : 8;
       ctx.beginPath();
       ctx.moveTo(farP.x, farP.y);
       ctx.lineTo(nearP.x, nearP.y);
       ctx.stroke();
       ctx.shadowBlur = 0;
 
-      for (let z0 = -6; z0 < 118; z0 += 6.5) {
-        const zBase = z0 - (game.distance % 6.5);
+      for (let z0 = -6; z0 < 118; z0 += dashGap) {
+        const zBase = z0 - dashOffset;
         const z1 = zBase + 2.8;
         if (z1 < nearZ) continue;
         if (zBase > farZ) break;
@@ -450,7 +486,7 @@ export function createScene(game, ctx, camera) {
       ctx.strokeStyle = railGrad;
       ctx.lineWidth = 1.2;
       ctx.shadowColor = 'rgba(111,238,255,.55)';
-      ctx.shadowBlur = 9;
+      ctx.shadowBlur = smooth ? 0 : 9;
       ctx.beginPath();
       ctx.moveTo(far.x, far.y);
       ctx.lineTo(near.x, near.y);
@@ -459,11 +495,11 @@ export function createScene(game, ctx, camera) {
     }
 
     // 每个房间格的边界小光点，暗示五条空中走廊。
-    const dotGap = 9.5;
+    const dotGap = smooth ? 19 : 9.5;
     const dotOffset = (game.distance % dotGap);
     for (let l = 1; l < LANE_COUNT; l++) {
       const x = -TRACK_HALF + l * LANE_WIDTH;
-      for (let i = 0; i < 12; i++) {
+      for (let i = 0; i < (smooth ? 6 : 12); i++) {
         const z = i * dotGap - dotOffset;
         if (z < nearZ || z > 92) continue;
         const p = project(x, 0.02, z);
@@ -541,7 +577,7 @@ export function createScene(game, ctx, camera) {
       ctx.stroke();
     }
     // 光晕
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, ry * 2.5);
     halo.addColorStop(0, 'rgba(255,226,120,.28)');
     halo.addColorStop(0.45, 'rgba(255,194,65,.09)');
@@ -640,7 +676,7 @@ export function createScene(game, ctx, camera) {
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     const halo = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, aura);
     halo.addColorStop(0, 'rgba(' + colors[0] + ',.34)');
     halo.addColorStop(0.5, 'rgba(' + colors[1] + ',.1)');
@@ -859,7 +895,7 @@ export function createScene(game, ctx, camera) {
     ctx.fill();
 
     // 顶部受光
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     ctx.fillStyle = 'rgba(255,255,255,.52)';
     ctx.beginPath();
     ctx.ellipse(-w * 0.12, -h * 0.71, w * 0.28, h * 0.145, -0.06, 0, TAU);
@@ -963,7 +999,7 @@ export function createScene(game, ctx, camera) {
     ctx.fill();
 
     // 顶部边缘亮光
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     ctx.fillStyle = 'rgba(255,255,255,.65)';
     ctx.beginPath();
     ctx.ellipse(-w * 0.04, -h * 0.91, w * 0.16, h * 0.026, -0.04, 0, TAU);
@@ -1161,7 +1197,7 @@ export function createScene(game, ctx, camera) {
     if (!spotlight) return;
     const { originX, originY, target, halfWidth, radius, hit, blend } = spotlight;
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     ctx.globalAlpha = blend;
     const beam = ctx.createLinearGradient(originX, originY, target.x, target.y);
     beam.addColorStop(0, 'rgba(255,247,227,.52)');
@@ -1264,7 +1300,7 @@ export function createScene(game, ctx, camera) {
     // 跳跃尾迹
     if (!game.player.grounded) {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      useGlowBlend();
       const trail = ctx.createLinearGradient(0, p.y + unit * 0.3, 0, p.y + unit * 1.8);
       trail.addColorStop(0, 'rgba(120,243,255,.24)');
       trail.addColorStop(1, 'rgba(120,243,255,0)');
@@ -1283,7 +1319,7 @@ export function createScene(game, ctx, camera) {
     if (game.boostTimer > 0) {
       const pulse = 0.9 + Math.sin(game.worldTime * 22) * 0.1;
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      useGlowBlend();
       ctx.globalAlpha = 0.42;
       const trail = ctx.createLinearGradient(0, p.y + unit * 0.1, 0, p.y + unit * 2.2);
       trail.addColorStop(0, 'rgba(255,229,155,.6)');
@@ -1326,7 +1362,7 @@ export function createScene(game, ctx, camera) {
     // 磁铁：环绕飞机的吸附力场
     if (game.magnetTimer > 0) {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      useGlowBlend();
       ctx.globalAlpha = 0.55;
       ctx.strokeStyle = 'rgba(255,150,188,.7)';
       ctx.lineWidth = 1.3;
@@ -1350,7 +1386,7 @@ export function createScene(game, ctx, camera) {
     // 能量护罩
     if (game.shieldTimer > 0) {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      useGlowBlend();
       ctx.globalAlpha = 0.32 + Math.sin(game.worldTime * 6) * 0.05;
       const sr = unit * 0.88;
       const sg = ctx.createRadialGradient(p.x, p.y + unit * 0.1, sr * 0.2, p.x, p.y + unit * 0.1, sr);
@@ -1463,7 +1499,7 @@ export function createScene(game, ctx, camera) {
 
     // 冲击波
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     for (const s of game.shockwaves) {
       const a = clamp(s.life / s.maxLife, 0, 1);
       ctx.globalAlpha = a * 0.7;
@@ -1479,7 +1515,7 @@ export function createScene(game, ctx, camera) {
   function drawBolts() {
     if (!game.bolts.length) return;
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     for (const b of game.bolts) {
       const a = clamp(b.life / b.maxLife, 0, 1);
       const flicker = 0.6 + Math.random() * 0.4;
@@ -1535,7 +1571,7 @@ export function createScene(game, ctx, camera) {
     const extraBoost = game.boostTimer > 0 ? 0.45 : 0;
     if (sp < 0.02 && extraBoost <= 0) return;
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     ctx.globalAlpha = 0.08 + sp * 0.12 + extraBoost * 0.14;
     ctx.strokeStyle = extraBoost > 0 ? '#fff2c1' : '#dffcff';
     const count = extraBoost > 0 ? 22 : 13;
@@ -1611,7 +1647,7 @@ export function createScene(game, ctx, camera) {
     const energy = game.lightningHit / 0.66;
     const radius = Math.max(20, point.s) * (0.7 + (1 - energy) * 0.75);
     ctx.save();
-    ctx.globalCompositeOperation = 'screen';
+    useGlowBlend();
     ctx.globalAlpha = energy ** 1.3;
     const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
     glow.addColorStop(0, '#fff7ff');
@@ -1633,7 +1669,7 @@ export function createScene(game, ctx, camera) {
   function drawScreenOverlay() {
     if (game.flash > 0.01) {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      useGlowBlend();
       ctx.fillStyle = 'rgba(' + game.flashColor + ',' + clamp(game.flash, 0, 0.8) + ')';
       ctx.fillRect(0, 0, game.W, game.H);
       ctx.restore();
@@ -1641,7 +1677,7 @@ export function createScene(game, ctx, camera) {
 
     if (game.itemFlash > 0.01) {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      useGlowBlend();
       ctx.globalAlpha = clamp(game.itemFlash * 0.3, 0, 0.24);
       ctx.fillStyle = 'rgba(' + game.itemFlashColor + ',1)';
       ctx.fillRect(0, 0, game.W, game.H);
@@ -1651,7 +1687,7 @@ export function createScene(game, ctx, camera) {
     if (game.boostTimer > 0 || game.boostView > 0.04) {
       const a = Math.max(game.boostTimer > 0 ? 0.8 : 0, game.boostView);
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
+      useGlowBlend();
       const bg = ctx.createRadialGradient(game.W / 2, game.H * 0.55, game.H * 0.15, game.W / 2, game.H * 0.55, game.W * 0.72);
       bg.addColorStop(0, 'rgba(255,245,201,0)');
       bg.addColorStop(0.66, 'rgba(255,183,94,' + (0.025 * a) + ')');
@@ -1698,6 +1734,7 @@ export function createScene(game, ctx, camera) {
   }
 
   function render() {
+    camera.syncResolution();
     computeView();
 
     ctx.setTransform(game.DPR, 0, 0, game.DPR, 0, 0);
@@ -1707,7 +1744,7 @@ export function createScene(game, ctx, camera) {
     ctx.save();
     if (!game.crash || game.crash.exploded) ctx.translate(game.shakeX, game.shakeY);
     const spotlight = findSpotlight();
-    drawSky(spotlight);
+    drawEnvironment(spotlight);
     drawWeatherBolt();
     drawSpotlight(spotlight);
 

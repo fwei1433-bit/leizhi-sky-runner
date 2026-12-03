@@ -4,6 +4,7 @@ import { buildTown, createLandTexture } from './land-use.js';
 const FAR = 740;
 const GRID = 18;
 const STRIDE = 6 * Float32Array.BYTES_PER_ELEMENT;
+const CHUNKS_PER_FRAME = 4;
 
 const VERTEX = `
   attribute vec3 aPosition;
@@ -135,8 +136,16 @@ function terrainIndices() {
 
 export function createLandRenderer(game, camera) {
   const canvas = document.createElement('canvas');
-  const gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false });
+  const gl = canvas.getContext('webgl', {
+    alpha: true, antialias: false, premultipliedAlpha: false, failIfMajorPerformanceCaveat: true
+  });
   if (!gl) return null;
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+  if (renderer && /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(renderer)) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return null;
+  }
 
   const atlas = document.createElement('canvas');
   const chunks = new Map();
@@ -212,7 +221,8 @@ export function createLandRenderer(game, camera) {
 
   function render(ctx, panorama) {
     if (gl.isContextLost()) return false;
-    const ratio = Math.min(1, 1120 / game.W, 690 / game.H);
+    const smooth = game.graphicsMode === 'smooth';
+    const ratio = Math.min(1, (smooth ? 720 : 1040) / game.W, (smooth ? 440 : 640) / game.H);
     const w = Math.max(1, Math.round(game.W * ratio));
     const h = Math.max(1, Math.round(game.H * ratio));
     if (canvas.width !== w || canvas.height !== h) {
@@ -241,11 +251,12 @@ export function createLandRenderer(game, camera) {
     gl.activeTexture(gl.TEXTURE0);
 
     const visible = [];
+    const missing = [];
     const rows = Math.ceil((FAR / view.cos) / CHUNK);
     const nearRow = Math.floor(positionZ / CHUNK);
+    const slope = (game.W / 2 + Math.abs(game.viewOffsetX)) / game.focal;
     for (let iz = nearRow; iz <= nearRow + rows; iz++) {
       const z = iz * CHUNK - positionZ;
-      const slope = (game.W / 2 + Math.abs(game.viewOffsetX)) / game.focal;
       const extent = slope * ((z + CHUNK) * view.cos + 38) + CHUNK;
       const left = Math.floor((game.camX - extent) / CHUNK);
       const right = Math.floor((game.camX + extent) / CHUNK);
@@ -254,14 +265,21 @@ export function createLandRenderer(game, camera) {
         const dx = Math.max(0, Math.abs((ix + 0.5) * CHUNK - game.camX) - CHUNK / 2);
         if (Math.hypot(dx * 0.52, Math.max(0, z) * view.cos) > FAR + 25) continue;
         const key = ix + '/' + iz;
-        let chunk = chunks.get(key);
+        const chunk = chunks.get(key);
         if (!chunk) {
-          chunk = createChunk(ix, iz);
-          chunks.set(key, chunk);
+          missing.push({ key, ix, iz, distance: dx * dx + z * z });
+          continue;
         }
         chunk.lastSeen = game.worldTime;
         visible.push(chunk);
       }
+    }
+    missing.sort((a, b) => a.distance - b.distance);
+    for (const { key, ix, iz } of missing.slice(0, CHUNKS_PER_FRAME)) {
+      const chunk = createChunk(ix, iz);
+      chunk.lastSeen = game.worldTime;
+      chunks.set(key, chunk);
+      visible.push(chunk);
     }
 
     for (const chunk of visible) {

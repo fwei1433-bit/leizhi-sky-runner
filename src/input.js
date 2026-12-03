@@ -1,11 +1,52 @@
 import { STATE } from './config.js';
+import { BOSSES } from './bosses.js';
+
+const BOSS_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'left', 'right', 'right'];
+const DIRECTIONS = {
+  ArrowUp: 'jump', KeyW: 'jump', ArrowDown: 'defend', KeyS: 'defend',
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'
+};
 
 export function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction, setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
+  const { beginRun, startDeveloperBoss, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction,
+    setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
+  const entered = [];
+  let previousLevel;
+  let previousTrack;
+
+  function checkBossSequence(direction) {
+    const selecting = game.state === STATE.READY && game.menuView === 'levels';
+    const flying = !game.boss && (game.state === STATE.TAKEOFF || game.state === STATE.PLAYING);
+    const level = selecting ? game.selectedLevel : flying ? game.level?.number : undefined;
+    const track = flying ? game.track : null;
+    if (!direction || level !== previousLevel || track !== previousTrack) entered.length = 0;
+    previousLevel = level;
+    previousTrack = track;
+    if (!direction || !BOSSES[level]) return false;
+    entered.push(direction);
+    if (entered.length > BOSS_SEQUENCE.length) entered.shift();
+    if (entered.length !== BOSS_SEQUENCE.length || !BOSS_SEQUENCE.every((key, index) => key === entered[index])) return false;
+    entered.length = 0;
+    startDeveloperBoss();
+    return true;
+  }
+
+  function flyDirection(direction) {
+    if (direction === 'left') changeLane(-1);
+    else if (direction === 'right') changeLane(1);
+    else if (direction === 'jump') tryJump();
+    else if (direction === 'defend') tryDefense();
+  }
+
+  function pressDirection(direction) {
+    if (!checkBossSequence(direction)) flyDirection(direction);
+  }
+
   window.addEventListener('keydown', (e) => {
     const code = e.code;
     const key = e.key.toLowerCase();
+    const direction = DIRECTIONS[code] ?? (key === 's' ? 'defend' : undefined);
     const nativeButton = e.target instanceof HTMLButtonElement &&
       (code === 'Space' || code === 'Enter' || code === 'NumpadEnter');
     if (nativeButton && (game.state !== STATE.PLAYING || [dom.defenseBtn, dom.muteBtn, dom.bossAction].includes(e.target))) return;
@@ -13,6 +54,10 @@ export function bindInput(game, canvas, dom, audio, controls) {
       e.preventDefault();
     }
     if (e.repeat) return;
+    if (checkBossSequence(direction)) {
+      e.preventDefault();
+      return;
+    }
 
     if (key === 'm') {
       toggleMute();
@@ -52,10 +97,8 @@ export function bindInput(game, canvas, dom, audio, controls) {
     if (game.state === STATE.TAKEOFF) return;
 
     if (game.state !== STATE.PLAYING) return;
-    if (code === 'ArrowLeft' || code === 'KeyA') changeLane(-1);
-    else if (code === 'ArrowRight' || code === 'KeyD') changeLane(1);
-    else if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') tryJump();
-    else if (code === 'ArrowDown' || code === 'KeyS' || key === 's') tryDefense();
+    if (direction) flyDirection(direction);
+    else if (code === 'Space') tryJump();
     else if (code === 'KeyF') {
       sound.elbow();
       tryBossAction(true);
@@ -67,10 +110,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       sound.init();
-      const action = btn.dataset.action;
-      if (action === 'left') changeLane(-1);
-      else if (action === 'right') changeLane(1);
-      else if (action === 'jump') tryJump();
+      pressDirection(btn.dataset.action);
     }, { passive: false });
   });
 
@@ -91,11 +131,11 @@ export function bindInput(game, canvas, dom, audio, controls) {
     const dt = performance.now() - swipe.t;
     if (dt > 700) return;
     if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 26) {
-      changeLane(dx > 0 ? 1 : -1);
+      pressDirection(dx > 0 ? 'right' : 'left');
     } else if (dy < -28 && Math.abs(dy) > Math.abs(dx)) {
-      tryJump();
+      pressDirection('jump');
     } else if (dy > 28 && Math.abs(dy) > Math.abs(dx)) {
-      tryDefense();
+      pressDirection('defend');
     }
   }, { passive: true });
   canvas.addEventListener('pointercancel', () => { swipe.active = false; }, { passive: true });
@@ -106,7 +146,10 @@ export function bindInput(game, canvas, dom, audio, controls) {
   });
   dom.levelStartBtn.addEventListener('click', () => beginRun());
   dom.replayRoute.addEventListener('click', () => beginRun(true));
-  dom.menuBack.addEventListener('click', () => setMode('home'));
+  dom.menuBack.addEventListener('click', () => {
+    entered.length = 0;
+    setMode('home');
+  });
   dom.resumeBtn.addEventListener('click', () => { sound.init(); resumeGame(); });
   dom.menuFromPause.addEventListener('click', returnToMenu);
   dom.restartBtn.addEventListener('click', () => { sound.init(); beginRun(); });
@@ -129,16 +172,21 @@ export function bindInput(game, canvas, dom, audio, controls) {
   dom.exitGame.addEventListener('click', exitGame);
   dom.levelGrid.addEventListener('click', event => {
     const button = event.target.closest('[data-level]');
-    if (button && !button.disabled) selectLevel(Number(button.dataset.level));
+    if (button && !button.disabled) {
+      entered.length = 0;
+      selectLevel(Number(button.dataset.level));
+    }
   });
   dom.muteBtn.addEventListener('click', toggleMute);
-  dom.defenseBtn.addEventListener('click', tryDefense);
+  dom.defenseBtn.addEventListener('click', () => pressDirection('defend'));
   dom.bossAction.addEventListener('click', () => {
     if (game.boss?.kind === 'missile') tryDefense();
     else tryBossAction();
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.state === STATE.PLAYING) pauseGame();
+    if (!document.hidden) return;
+    entered.length = 0;
+    if (game.state === STATE.PLAYING) pauseGame();
   });
 }
