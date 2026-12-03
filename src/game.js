@@ -1,6 +1,8 @@
+import { televisionTap } from './television.js';
+import { narrowInsectArena } from './insect-boss.js';
 import { makeCrashPlume, advanceCrashPlume } from './crash-plume.js';
 import {
-  LANE_COUNT, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
+  LANE_COUNT, LANE_WIDTH, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
   INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
   ROTOR_START_TIME, TAKEOFF_TIME, CRASH_DIVE_TIME, DIFFICULTIES, STATE
 } from './config.js';
@@ -25,7 +27,7 @@ import { bindShowcaseDrag, createShowcaseOrbit } from './showcase-orbit.js';
 import { bindInput } from './input.js';
 import {
   BOSSES, createBoss, advanceBoss, bossAction, bossParry, bossScoutElbow,
-  loadBossCheckpoints, saveBossCheckpoints
+  bossCrushInsect, bossInsectParry, bossInsectStrike, loadBossCheckpoints, saveBossCheckpoints
 } from './bosses.js';
 
 const canvas = document.getElementById('game');
@@ -144,11 +146,30 @@ function resetWorld(skipCourse = false) {
   updateLightningHud();
 }
 
+function consumeStunInput() {
+  if (game.state !== STATE.PLAYING || game.boss?.phase !== 'tvStun') return false;
+  if (televisionTap(game.boss)) sound.tone(425 + game.boss.tvTaps * 32, 0.055, 'square', 0.035, 135);
+  return true;
+}
+
 function changeLane(dir) {
   if (game.state !== STATE.PLAYING) return;
-  const next = clamp(game.player.targetLane + dir, 0, LANE_COUNT - 1);
+  const inset = Number(narrowInsectArena(game.boss));
+  const next = clamp(game.player.targetLane + dir, inset, LANE_COUNT - 1 - inset);
   if (next === game.player.targetLane) return;
-  if (game.boss && bossScoutElbow(game.boss, game.player, next)) {
+  if (bossCrushInsect(game.boss, game.player, next)) {
+    sound.tone(1720, 0.07, 'sine', 0.053, -980);
+    sound.tone(335, 0.085, 'triangle', 0.17, -240);
+    sound.noise(0.064, 0.22, 2450, 'bandpass', 0.012);
+    sound.noise(0.115, 0.09, 3900, 'highpass', 0.025);
+    game.shake = Math.max(game.shake, 5);
+    if (game.boss.phase === 'insectAnger') {
+      sound.tone(216, 0.27, 'triangle', 0.083, 205, 0.10);
+      sound.tone(587, 0.34, 'triangle', 0.075, -332, 0.24);
+      sound.noise(0.36, 0.074, 990, 'bandpass', 0.19);
+    }
+    updateBossHud();
+  } else if (game.boss && bossScoutElbow(game.boss, game.player, next)) {
     sound.elbow();
     game.shake = 4;
     updateHud();
@@ -158,8 +179,22 @@ function changeLane(dir) {
   spawnLanePuff(dir);
 }
 
-function tryJump() {
+function tryJump(insectStrike = true) {
   if (game.state !== STATE.PLAYING || game.boostTimer > 0) return;
+  if (game.boss?.kind === 'insect') {
+    if (insectStrike && bossInsectStrike(game.boss)) {
+      sound.tone(285, 0.054, 'triangle', 0.085, -145);
+      sound.noise(0.038, 0.063, 1850, 'bandpass');
+      game.shake = Math.max(game.shake, 2.5);
+      if (!game.boss.hp) {
+        const { x, y } = project(game.boss.x, 1.1, game.boss.z);
+        createExplosion(x, y);
+        sound.hit();
+      }
+      updateBossHud();
+    }
+    if (narrowInsectArena(game.boss)) return;
+  }
   if (game.player.grounded && game.player.y <= 0.025) {
     game.player.vy = JUMP_VELOCITY;
     game.player.grounded = false;
@@ -172,6 +207,18 @@ function tryJump() {
 function tryDefense() {
   if (game.state !== STATE.PLAYING) return;
   if (game.boss) {
+    if (game.boss.kind === 'insect') {
+      if (bossInsectParry(game.boss, game.player)) {
+        game.invuln = Math.max(game.invuln, 0.17);
+        sound.tone(1910, 0.082, 'triangle', 0.17, -145);
+        sound.tone(2935, 0.065, 'sine', 0.13, -90);
+        sound.tone(1055, 0.10, 'sine', 0.084, -135);
+        sound.noise(0.032, 0.13, 3150, 'bandpass');
+        game.shake = Math.max(game.shake, 7);
+        updateBossHud();
+      }
+      return;
+    }
     const result = bossParry(game.boss, game.player);
     if (result === 'parry') {
       sound.elbow();
@@ -342,7 +389,8 @@ function beginRun(replayRoute = false, practice = false) {
 
 function enterBoss() {
   game.boss = createBoss(game.level.number);
-  sound.playBossMusic(game.boss.kind === 'birdKing' ? 'ram' : game.boss.kind);
+  const music = { birdKing: 'ram', television: 'missile', insect: 'carrier' };
+  sound.playBossMusic(music[game.boss.kind] ?? game.boss.kind);
   game.state = STATE.PLAYING;
   game.rows = [];
   game.track = null;
@@ -834,6 +882,10 @@ function updateBossFight(dt) {
   updatePlayer(dt);
   const boss = game.boss;
   const event = advanceBoss(boss, dt, game.player, game.speed, previousX);
+  if (narrowInsectArena(boss)) {
+    game.player.targetLane = clamp(game.player.targetLane, 1, 3);
+    if (boss.insect.arena === 1) game.player.x = clamp(game.player.x, LANE_CENTERS[1], LANE_CENTERS[3]);
+  }
   if (boss.kind === 'birdKing') {
     if (boss.kingRows.length) {
       for (const { depth, ...row } of boss.kingRows) game.rows.push({ ...row, wz: game.distance + depth });
@@ -852,6 +904,34 @@ function updateBossFight(dt) {
     damageHalf(impactReason(event), null, event);
   }
   switch (event) {
+    case 'insectBugHit':
+      damageHalf('撞上黑虫');
+      break;
+    case 'insectSlash':
+    case 'insectSlashHit':
+      sound.noise(0.14, 0.13, 1580, 'bandpass');
+      sound.tone(208, 0.19, 'triangle', 0.074, -142);
+      if (event === 'insectSlashHit') startCrash('被虫皇的镰刀击落');
+      break;
+    case 'insectRamCue':
+      sound.tone(278, 0.21, 'triangle', 0.07, 115);
+      break;
+    case 'insectRam':
+      sound.noise(0.13, 0.09, 1050, 'bandpass');
+      break;
+    case 'insectRamHit':
+      startCrash('未能弹反虫皇的冲撞');
+      break;
+    case 'tvStun':
+      game.player.targetLane = Math.round(game.player.x / LANE_WIDTH) + 2;
+      sound.noise(0.36, 0.11, 2250, 'bandpass');
+      break;
+    case 'tvStatic':
+      sound.noise(0.37, 0.1, 2700, 'highpass');
+      break;
+    case 'tvThrow':
+      sound.tone(240, 0.19, 'triangle', 0.1, -108);
+      break;
     case 'kingCue':
       if (boss.kingAttack.kind === 'flock') {
         sound.tone(615, 0.66, 'triangle', 0.13, -390);
@@ -1110,7 +1190,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, startDeveloperBoss, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction,
+    beginRun, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;

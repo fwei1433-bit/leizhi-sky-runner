@@ -1,4 +1,5 @@
 import { KING_CLOUD_FORM_TIME } from './bird-king.js';
+import { insectPlayerFlight } from './insect-boss.js';
 import { drawCrashPlume } from './crash-plume.js';
 import { createLandRenderer } from './land-renderer.js';
 import { createFallbackLand } from './landscape.js';
@@ -432,6 +433,8 @@ export function createScene(game, ctx, camera) {
     const smooth = game.graphicsMode === 'smooth';
     const dashGap = smooth ? 13 : 6.5;
     const dashOffset = game.distance % dashGap;
+    const shrink = game.boss?.insect?.arena ?? 0;
+    const outerAlpha = ctx.globalAlpha;
 
     // 空中航道不再绘制玻璃路面，只保留悬浮的航线引导。
     // 这样背景白云始终可见，飞机是真的在天空里飞。
@@ -439,6 +442,9 @@ export function createScene(game, ctx, camera) {
 
     // 五条通道的四条内部分界线：远近渐隐的白色虚线。
     for (let l = 1; l < LANE_COUNT; l++) {
+      const outer = l === 1 || l === LANE_COUNT - 1;
+      ctx.globalAlpha = outerAlpha * (outer ? 1 - shrink : 1);
+      if (!ctx.globalAlpha) continue;
       const x = -TRACK_HALF + l * LANE_WIDTH;
       const farP = project(x, 0, farZ);
       const nearP = project(x, 0, nearZ);
@@ -475,8 +481,9 @@ export function createScene(game, ctx, camera) {
     }
 
     // 两侧远航灯轨：用更亮的光点而不是实心轨道。
+    ctx.globalAlpha = outerAlpha;
     for (const side of [-1, 1]) {
-      const x = side * TRACK_HALF;
+      const x = side * (TRACK_HALF - LANE_WIDTH * shrink);
       const near = project(x, 0, nearZ);
       const far = project(x, 0, farZ);
       const railGrad = ctx.createLinearGradient(0, far.y, 0, near.y);
@@ -498,6 +505,9 @@ export function createScene(game, ctx, camera) {
     const dotGap = smooth ? 19 : 9.5;
     const dotOffset = (game.distance % dotGap);
     for (let l = 1; l < LANE_COUNT; l++) {
+      const outer = l === 1 || l === LANE_COUNT - 1;
+      ctx.globalAlpha = outerAlpha * (outer ? 1 - shrink : 1);
+      if (!ctx.globalAlpha) continue;
       const x = -TRACK_HALF + l * LANE_WIDTH;
       for (let i = 0; i < (smooth ? 6 : 12); i++) {
         const z = i * dotGap - dotOffset;
@@ -1275,7 +1285,8 @@ export function createScene(game, ctx, camera) {
       return;
     }
 
-    const p = getPlayerScreen();
+    const flight = insectPlayerFlight(game.boss, game.player);
+    const p = flight ? project(flight.x, game.player.y + 0.56, flight.z) : getPlayerScreen();
     const launching = game.state === STATE.READY || game.state === STATE.TAKEOFF;
     const groundY = groundHeight(game.player.x, game.distance);
     const ground = project(game.player.x, groundY + 0.08, 0);

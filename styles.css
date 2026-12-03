@@ -669,9 +669,18 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"],[data-view="
 }
 .boss-action kbd{margin-left:9px;padding:3px 8px;border-radius:6px;background:#143b4f;color:#e8ffff}
 .boss-action[data-ready="false"]{background:#213f58;color:#e3f4fb;box-shadow:none}
+.insect-hud{border-color:#c7a1dc65;background:#211931ed}
+.insect-hud .boss-status-text{position:static;width:auto;height:auto;margin:4px 0 0;clip-path:none;color:#f0d7f3;font-size:12px}
+.insect-hud .boss-meter .filled{background:linear-gradient(90deg,#ad78ea,var(--boss-color));transform:scaleX(var(--health,1));transform-origin:left}
+.insect-hud .boss-meter{border-radius:5px;background:#130e1c}
+.insect-hud .boss-meter[hidden]{display:none}
+.boss-action.insect-action{border-color:#c7a1dc;background:#251b37;color:#f4dff8;box-shadow:none}
+.insect-action kbd{background:#4c325d;color:#fff1ff}
+body:has(.insect-action:not([hidden])) .mobile-controls [data-action="jump"]{visibility:hidden}
 body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
 @media(max-width:720px){
   .boss-hud{top:98px;width:min(360px,calc(100vw - 30px));padding:8px 12px}
+  .insect-hud{top:111px;width:min(300px,calc(100vw - 30px))}
   .boss-action{bottom:86px}
 }
 .star-guide{margin:14px 0 0;color:#b5ced2;font-size:12px;line-height:1.6}

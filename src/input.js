@@ -9,7 +9,7 @@ const DIRECTIONS = {
 
 export function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, startDeveloperBoss, resumeGame, pauseGame, changeLane, tryJump, tryDefense, tryBossAction,
+  const { beginRun, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   const entered = [];
   let previousLevel;
@@ -32,10 +32,10 @@ export function bindInput(game, canvas, dom, audio, controls) {
     return true;
   }
 
-  function flyDirection(direction) {
+  function flyDirection(direction, insectStrike = true) {
     if (direction === 'left') changeLane(-1);
     else if (direction === 'right') changeLane(1);
-    else if (direction === 'jump') tryJump();
+    else if (direction === 'jump') tryJump(insectStrike);
     else if (direction === 'defend') tryDefense();
   }
 
@@ -44,6 +44,11 @@ export function bindInput(game, canvas, dom, audio, controls) {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (game.state === STATE.PLAYING && game.boss?.phase === 'tvStun') {
+      e.preventDefault();
+      if (!e.repeat) consumeStunInput();
+      return;
+    }
     const code = e.code;
     const key = e.key.toLowerCase();
     const direction = DIRECTIONS[code] ?? (key === 's' ? 'defend' : undefined);
@@ -97,9 +102,9 @@ export function bindInput(game, canvas, dom, audio, controls) {
     if (game.state === STATE.TAKEOFF) return;
 
     if (game.state !== STATE.PLAYING) return;
-    if (direction) flyDirection(direction);
-    else if (code === 'Space') tryJump();
-    else if (code === 'KeyF') {
+    if (direction) flyDirection(direction, code === 'KeyW');
+    else if (code === 'Space') tryJump(false);
+    else if (code === 'KeyF' && game.boss?.kind !== 'insect') {
       sound.elbow();
       tryBossAction(true);
     }
@@ -110,6 +115,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       sound.init();
+      if (consumeStunInput()) return;
       pressDirection(btn.dataset.action);
     }, { passive: false });
   });
@@ -117,6 +123,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
   const swipe = { active: false, x: 0, y: 0, id: null, t: 0 };
   canvas.addEventListener('pointerdown', (e) => {
     if (game.state !== STATE.PLAYING) return;
+    if (consumeStunInput()) return;
     swipe.active = true;
     swipe.x = e.clientX;
     swipe.y = e.clientY;
@@ -178,9 +185,14 @@ export function bindInput(game, canvas, dom, audio, controls) {
     }
   });
   dom.muteBtn.addEventListener('click', toggleMute);
-  dom.defenseBtn.addEventListener('click', () => pressDirection('defend'));
+  dom.defenseBtn.addEventListener('click', () => { if (!consumeStunInput()) pressDirection('defend'); });
   dom.bossAction.addEventListener('click', () => {
+    if (consumeStunInput()) return;
     if (game.boss?.kind === 'missile') tryDefense();
+    else if (game.boss?.kind === 'insect') {
+      if (game.boss.phase === 'insectStun') tryJump();
+      else tryDefense();
+    }
     else tryBossAction();
   });
 

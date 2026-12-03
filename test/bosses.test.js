@@ -8,6 +8,10 @@ import { impactReason } from '../src/battle-sound.js';
 
 const step = 1 / 60;
 
+function legacyTransport(random) {
+  return Object.assign(createBoss(20, random), { kind: 'carrier', hp: 5, maxHp: 5, z: 42 });
+}
+
 function advanceUntil(boss, player, predicate, speed) {
   for (let frame = 0; frame < 600; frame++) {
     if (predicate()) return;
@@ -171,7 +175,7 @@ test('jumping or losing the side-by-side position before contact causes a whiff'
 });
 
 test('only the first missile can be parried, with low and single-lane followups', () => {
-  const boss = createBoss(10, () => 0.4);
+  const boss = Object.assign(createBoss(10, () => 0.4), { kind: 'missile' });
   const player = { x: 0 };
   advanceUntil(boss, player, () => boss.phase === 'inbound');
   assert.equal(bossParry(boss, player), 'early');
@@ -200,7 +204,7 @@ test('only the first missile can be parried, with low and single-lane followups'
 });
 
 test('late parry awards two points of damage only after both follow-up missiles miss', () => {
-  const boss=createBoss(10, () => 0.46);
+  const boss=Object.assign(createBoss(10, () => 0.46), { kind: 'missile' });
   const player={x:0,y:0};
   advanceUntil(boss,player,()=>bossCanParry(boss) && boss.duration-boss.age < 0.15);
   assert.equal(bossParry(boss,player),'parry');
@@ -215,7 +219,7 @@ test('late parry awards two points of damage only after both follow-up missiles 
 });
 
 test('a red missile hit costs the perfect bonus and the salvo still ends', () => {
-  const boss = createBoss(10, () => 0.9);
+  const boss = Object.assign(createBoss(10, () => 0.9), { kind: 'missile' });
   boss.hp = 2;
   const player = { x: 0, y: 0 };
   advanceUntil(boss, player, () => bossCanParry(boss) && boss.duration - boss.age < 0.15);
@@ -237,7 +241,7 @@ test('a red missile hit costs the perfect bonus and the salvo still ends', () =>
 });
 
 test('scouts must be elbowed from an adjacent lane and three parts buy one shot', () => {
-  const boss = createBoss(20, () => 0.44);
+  const boss = legacyTransport(() => 0.44);
   const player = { x: LANE_CENTERS[1] };
   advanceUntil(boss, player, () => boss.phase === 'patrol');
   assert.equal(boss.maxHp, 5);
@@ -270,7 +274,7 @@ test('scouts must be elbowed from an adjacent lane and three parts buy one shot'
   }
   assert.equal(boss.phase, 'victory');
 
-  const collision = createBoss(20);
+  const collision = legacyTransport();
   advanceUntil(collision, player, () => collision.phase === 'patrol');
   collision.nextScoutAt = Infinity;
   collision.scouts = [{ lane: 2, z: 0.1, seed: 0 }];
@@ -281,7 +285,7 @@ test('scouts must be elbowed from an adjacent lane and three parts buy one shot'
 
 test('transport deploys spaced formations and reserves dodge time for deck cannon fire', () => {
   for (const hp of [5, 3]) {
-    const boss = createBoss(20, () => 0.67);
+    const boss = legacyTransport(() => 0.67);
     boss.hp = hp;
     const player = { x: 0 };
     const formations = new Set();
