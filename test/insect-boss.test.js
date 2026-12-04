@@ -22,7 +22,7 @@ function center(player, lane) {
 test('red bugs break on a neighboring lane change at contact depth and four trigger the three-lane arena', () => {
   const boss = createBoss(20, () => 0.4);
   const player = { x: 0 };
-  assert.equal(boss.maxHp, 100);
+  assert.equal(boss.maxHp, 50);
   assert.equal(narrowInsectArena(boss), false);
   until(boss, player, () => boss.phase === 'insectSwarm');
   for (let index = 0; index < 4; index++) {
@@ -33,6 +33,7 @@ test('red bugs break on a neighboring lane change at contact depth and four trig
     center(player, red.lane === 0 ? 1 : red.lane - 1);
     assert.equal(bossCrushInsect(boss, { ...player, y: 1.5 }, red.lane), false);
     assert.equal(bossCrushInsect(boss, player, red.lane), true);
+    assert.equal(boss.elbow.direction, Math.sign(LANE_CENTERS[red.lane] - player.x));
     assert.ok(boss.insect.bursts.some(burst => burst.seed === red.seed));
   }
   assert.equal(boss.phase, 'insectAnger');
@@ -40,6 +41,22 @@ test('red bugs break on a neighboring lane change at contact depth and four trig
   until(boss, player, () => narrowInsectArena(boss));
   until(boss, player, () => boss.phase === 'insectShift');
   assert.ok(boss.z < 15);
+});
+
+test('red bug elbows mirror to the struck side and only start on a hit', () => {
+  for (const direction of [-1, 1]) {
+    const boss = createBoss(20);
+    const player = { x: 0, y: 0 };
+    const lane = 2 + direction;
+    boss.phase = 'insectSwarm';
+    boss.insect.bugs.push({ lane, z: 8, red: true, seed: 0.4 });
+    assert.equal(bossCrushInsect(boss, player, lane), false);
+    assert.equal(boss.elbow, null);
+    boss.insect.bugs[0].z = 0.6;
+    assert.equal(bossCrushInsect(boss, player, lane), true);
+    assert.equal(boss.elbow.direction, direction);
+    assert.ok(boss.time > boss.elbow.at && boss.time < boss.elbow.at + boss.elbow.duration);
+  }
 });
 
 test('black bugs on the player lane connect once as they cross the player plane', () => {
@@ -81,7 +98,28 @@ test('mirrored attacks strike the lane beside the head and early or late parries
   assert.equal(bossInsectParry(boss, player), false);
 });
 
-test('three parries stun once, W preserves health across stuns and 30 HP switches tempo immediately', () => {
+test('a claw can target the head lane and locks its warning through the dodge window', () => {
+  for (const [head, side, tier] of [[1, 1, 0], [3, -1, 1]]) {
+    const boss = createBoss(20, () => 0.25);
+    const player = { x: 0 };
+    Object.assign(boss, { phase: 'insectShift', age: 0, duration: STEP, z: 6.3 });
+    Object.assign(boss.insect, { moveLane: head, tier });
+    center(player, head);
+    assert.equal(advanceBoss(boss, STEP, player), null);
+    assert.equal(boss.phase, 'insectLift');
+    assert.equal(boss.insect.side, side);
+    assert.ok(boss.duration >= 0.9);
+    assert.equal(advanceBoss(boss, boss.duration - STEP, player), null);
+    assert.equal(boss.insect.attackLane, head);
+    center(player, head + side);
+    assert.equal(advanceBoss(boss, 2 * STEP, player), 'insectSlash');
+    assert.equal(advanceBoss(boss, boss.duration, player), null);
+    assert.equal(boss.phase, 'insectClawRecover');
+    assert.ok(boss.duration >= 0.45);
+  }
+});
+
+test('three parries stun once, W preserves health across stuns and 15 HP switches tempo immediately', () => {
   const boss = createBoss(20, () => 0.4);
   const player = { x: 0 };
   Object.assign(boss, { phase: 'insectShift', age: 0, duration: 0.2, z: 6.3 });
@@ -95,15 +133,15 @@ test('three parries stun once, W preserves health across stuns and 30 HP switche
   }
   assert.equal(boss.phase, 'insectStun');
   assert.equal(boss.duration, 1.5);
-  assert.equal(boss.hp, 100);
+  assert.equal(boss.hp, 50);
   for (let tap = 0; tap < 8; tap++) assert.equal(bossInsectStrike(boss), true);
-  assert.equal(boss.hp, 92);
+  assert.equal(boss.hp, 42);
   advanceBoss(boss, 1.5, player);
   assert.equal(boss.insect.parries, 0);
   assert.equal(bossInsectStrike(boss), false);
-  Object.assign(boss, { phase: 'insectStun', age: 0, duration: 1.5, hp: 31 });
+  Object.assign(boss, { phase: 'insectStun', age: 0, duration: 1.5, hp: 16 });
   assert.equal(bossInsectStrike(boss), true);
-  assert.equal(boss.hp, 30);
+  assert.equal(boss.hp, 15);
   assert.equal(boss.phase, 'insectRetreat');
   assert.equal(boss.insect.tier, 1);
   assert.equal(bossInsectStrike(boss), false);

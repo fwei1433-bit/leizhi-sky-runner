@@ -12,8 +12,8 @@ export const BOSSES = Object.freeze({
     guide: '避开齿轮。眩晕时快速连按任意键，两次挣脱后从侧面追近按 F。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
     guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
-  20: { kind: 'insect', name: '镰翼虫皇', hp: 100, color: '#d7a6fc',
-    guide: '避开黑虫，等红虫飞到身侧时变道撞碎。虫皇冲来时按 S，弹反三次后连按 W。' }
+  20: { kind: 'insect', name: '镰翼虫皇', hp: 50, color: '#d7a6fc',
+    guide: '变道撞碎身侧红虫，避开挥爪红圈。虫皇冲来时按 S，弹反三次后连按 W。' }
 });
 
 const CHECKPOINT_KEY = 'skyRunnerBossCheckpoints';
@@ -248,7 +248,13 @@ export function bossScoutElbow(boss, player, nextLane) {
 }
 
 export function bossCrushInsect(boss, player, nextLane) {
-  return hitRedBug(boss, player, nextLane, phase);
+  if (!hitRedBug(boss, player, nextLane, phase)) return false;
+  boss.elbow = {
+    at: boss.time - ELBOW_IMPACT_TIME / 2,
+    direction: Math.sign(LANE_CENTERS[nextLane] - player.x),
+    duration: ELBOW_TIME
+  };
+  return true;
 }
 
 export function bossInsectParry(boss, player) {

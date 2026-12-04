@@ -1,7 +1,7 @@
 import { STATE } from './config.js';
 import { BOSSES } from './bosses.js';
 
-const BOSS_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'left', 'right', 'right'];
+const BOSS_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'right', 'left', 'right'];
 const DIRECTIONS = {
   ArrowUp: 'jump', KeyW: 'jump', ArrowDown: 'defend', KeyS: 'defend',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'

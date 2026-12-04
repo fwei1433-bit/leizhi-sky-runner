@@ -158,6 +158,7 @@ function changeLane(dir) {
   const next = clamp(game.player.targetLane + dir, inset, LANE_COUNT - 1 - inset);
   if (next === game.player.targetLane) return;
   if (bossCrushInsect(game.boss, game.player, next)) {
+    sound.elbow();
     sound.tone(1720, 0.07, 'sine', 0.053, -980);
     sound.tone(335, 0.085, 'triangle', 0.17, -240);
     sound.noise(0.064, 0.22, 2450, 'bandpass', 0.012);
@@ -911,7 +912,7 @@ function updateBossFight(dt) {
     case 'insectSlashHit':
       sound.noise(0.14, 0.13, 1580, 'bandpass');
       sound.tone(208, 0.19, 'triangle', 0.074, -142);
-      if (event === 'insectSlashHit') startCrash('被虫皇的镰刀击落');
+      if (event === 'insectSlashHit') damageHalf('被虫皇的镰刀击中');
       break;
     case 'insectRamCue':
       sound.tone(278, 0.21, 'triangle', 0.07, 115);
@@ -920,7 +921,7 @@ function updateBossFight(dt) {
       sound.noise(0.13, 0.09, 1050, 'bandpass');
       break;
     case 'insectRamHit':
-      startCrash('未能弹反虫皇的冲撞');
+      damageHalf('未能弹反虫皇的冲撞');
       break;
     case 'tvStun':
       game.player.targetLane = Math.round(game.player.x / LANE_WIDTH) + 2;

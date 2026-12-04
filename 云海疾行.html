@@ -1158,11 +1158,11 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
           <summary>跑不过关卡请点击这里</summary>
           <div class="settings-guide">
             <p>开发者模式适用于第 <strong>5、10、15、20 关</strong>。在选关界面选中对应关卡，或在起飞、飞行中，依次按下方向键进入 Boss 练习。</p>
-            <div class="settings-sequence" role="group" aria-label="上上、下下、左左、右右">
-              <kbd>↑</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>←</kbd><kbd>→</kbd><kbd>→</kbd>
+            <div class="settings-sequence" role="group" aria-label="上上、下下、左右、左右">
+              <kbd>↑</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd><kbd>←</kbd><kbd>→</kbd>
             </div>
-            <p>键盘也可以按 <strong>W W S S A A D D</strong>。</p>
-            <p>触屏飞行时，依次点两次飞跃、两次雷电防御、两次左、两次右，也可以按同样的方向滑动。</p>
+            <p>键盘也可以按 <strong>W W S S A D A D</strong>。</p>
+            <p>触屏飞行时，依次点两次飞跃、两次雷电防御，再点左、右、左、右，也可以按同样的方向滑动。</p>
           </div>
         </details>
       </div>
@@ -1514,9 +1514,10 @@ function pickAttack(boss, phase) {
     return 'insectRamCue';
   }
   state.slashes++;
-  state.attackLane = pick(MIDDLE.filter(lane => Math.abs(lane - state.headLane) === 1), boss.random);
-  state.side = Math.sign(state.attackLane - state.headLane);
-  phase(boss, 'insectLift', state.tier ? 0.30 : 0.44);
+  const clawLane = pick(MIDDLE.filter(lane => Math.abs(lane - state.headLane) === 1), boss.random);
+  state.side = Math.sign(clawLane - state.headLane);
+  state.attackLane = boss.random() < 0.5 ? state.headLane : clawLane;
+  phase(boss, 'insectLift', state.tier ? 0.9 : 1.1);
   return null;
 }
 
@@ -1540,7 +1541,7 @@ function strikeInsect(boss, phase) {
   state.strikeAt = boss.time;
   if (--boss.hp === 0) {
     phase(boss, 'victory', 0.95);
-  } else if (boss.hp === 30 && !state.tier) {
+  } else if (boss.hp <= boss.maxHp * 0.3 && !state.tier) {
     state.tier = 1;
     state.redKills = 0;
     state.parries = 0;
@@ -1601,6 +1602,9 @@ function advanceInsect(boss, dt, player, previousX, phase) {
       }
       break;
     case 'insectSlash':
+      if (elapsed) phase(boss, 'insectClawRecover', state.tier ? 0.46 : 0.56);
+      break;
+    case 'insectClawRecover':
       if (elapsed) reposition(boss, phase);
       break;
     case 'insectRamCoil':
@@ -2639,8 +2643,8 @@ const BOSSES = Object.freeze({
     guide: '避开齿轮。眩晕时快速连按任意键，两次挣脱后从侧面追近按 F。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
     guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
-  20: { kind: 'insect', name: '镰翼虫皇', hp: 100, color: '#d7a6fc',
-    guide: '避开黑虫，等红虫飞到身侧时变道撞碎。虫皇冲来时按 S，弹反三次后连按 W。' }
+  20: { kind: 'insect', name: '镰翼虫皇', hp: 50, color: '#d7a6fc',
+    guide: '变道撞碎身侧红虫，避开挥爪红圈。虫皇冲来时按 S，弹反三次后连按 W。' }
 });
 
 const CHECKPOINT_KEY = 'skyRunnerBossCheckpoints';
@@ -2875,7 +2879,13 @@ function bossScoutElbow(boss, player, nextLane) {
 }
 
 function bossCrushInsect(boss, player, nextLane) {
-  return hitRedBug(boss, player, nextLane, phase);
+  if (!hitRedBug(boss, player, nextLane, phase)) return false;
+  boss.elbow = {
+    at: boss.time - ELBOW_IMPACT_TIME / 2,
+    direction: Math.sign(LANE_CENTERS[nextLane] - player.x),
+    duration: ELBOW_TIME
+  };
+  return true;
 }
 
 function bossInsectParry(boss, player) {
@@ -6860,6 +6870,13 @@ function drawBody(ctx, tier, open) {
   line(ctx, [-5,28, 0,32, 5,28], '#b18570', 1);
 }
 
+function slashPose(boss, progress) {
+  if (boss.insect.attackLane === boss.insect.headLane) {
+    return [lerp(0.52, 0.66, progress), lerp(0.20, 0.34, progress)];
+  }
+  return [lerp(0.57, 0.74, progress), lerp(-1.04, -0.93, progress)];
+}
+
 function limbs(boss, side, time) {
   const p = clamp((boss.age + time) / boss.duration, 0, 1);
   const selected = side === boss.insect.side;
@@ -6871,16 +6888,18 @@ function limbs(boss, side, time) {
     }
     case 'insectApproach': return [-1.30 * (1 - p * 0.88) + hover, lerp(-0.78, -0.10, p)];
     case 'insectLift': return selected ? [-0.11 - Math.min(1, p * 2.1) * 1.19, -0.28 - p * 0.38] : [p * 0.30, p * 0.19];
-    case 'insectSlash': return selected ? [0.64 + p * 0.31, 0.68 - p * 0.48] : [-0.18, 0.02];
+    case 'insectSlash': return selected ? slashPose(boss, p) : [-0.18, 0.02];
+    case 'insectClawRecover': {
+      const [tilt, wrist] = selected ? slashPose(boss, 1) : [-0.18, 0.02];
+      const settle = easeOutCubic(p);
+      return [lerp(tilt, hover, settle), lerp(wrist, -0.09 + hover, settle)];
+    }
     case 'insectRamCoil': return [0.15 - p * 0.82, 0.20 + p * 0.70];
     case 'insectRam': return [0.36 - p * 0.34, -0.97 + p * 0.35];
     case 'insectRebound': return [lerp(0.10, hover, p), lerp(-0.61, -0.09 + hover, p)];
     case 'insectStun': return [0.72 + hover * 0.6, -0.19 + hover];
     case 'insectShift': {
       const settle = easeOutCubic(Math.min(1, p * 1.6));
-      if (boss.previousPhase === 'insectSlash') {
-        return [lerp(selected ? 0.95 : -0.18, hover, settle), lerp(selected ? 0.20 : 0.02, -0.09, settle)];
-      }
       if (boss.previousPhase === 'insectStun') return [lerp(0.72, hover, settle), lerp(-0.19, -0.09, settle)];
       return [hover, -0.09 + hover];
     }
@@ -7017,6 +7036,29 @@ function drawBursts(ctx, boss, project, crashTime) {
   }
 }
 
+function drawClawWarning(ctx, boss, project) {
+  const x = LANE_CENTERS[boss.insect.attackLane];
+  const progress = clamp(boss.age / boss.duration, 0, 1);
+  ctx.save();
+  ctx.beginPath();
+  for (let step = 0; step < 32; step++) {
+    const angle = step * TAU / 32;
+    const point = project(x + Math.cos(angle) * LANE_WIDTH * 0.43, 0.06, 0.7 + Math.sin(angle) * 3);
+    if (step === 0) ctx.moveTo(point.x, point.y);
+    else ctx.lineTo(point.x, point.y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = `rgba(255, 58, 78, ${lerp(0.10, 0.22, progress)})`;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(94, 21, 55, 0.45)';
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(255, 83, 102, ${lerp(0.8, 1, progress)})`;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawRift(ctx, boss, project, crashTime) {
   const age = (boss.age + crashTime) / boss.duration;
   if (boss.phase !== 'insectSlash' || age >= 1) return;
@@ -7098,6 +7140,7 @@ function createInsectArt(ctx, project) {
     if (stunned) drawStun(sprite, time);
     sprite.restore();
 
+    if (boss.phase === 'insectLift') drawClawWarning(ctx, boss, project);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     if (falling) ctx.globalAlpha = 1 - clamp(boss.age / boss.duration, 0, 1);
@@ -10188,7 +10231,7 @@ function createScene(game, ctx, camera) {
     const swing = game.boss?.elbow;
     if (swing) {
       let target;
-      if (!swing.scout && game.boss.time - swing.at < swing.duration) {
+      if (swing.targetX !== undefined && game.boss.time - swing.at < swing.duration) {
         const wing = project(...meleeWingPoint(game.boss.kind, swing.targetX, swing.targetZ, swing.direction));
         const dx = wing.x - p.x, dy = wing.y - p.y - bob;
         const cosine = Math.cos(tilt), sine = Math.sin(tilt);
@@ -11044,7 +11087,7 @@ modules["input.js"] = (() => {
 const { STATE } = modules["config.js"];
 const { BOSSES } = modules["bosses.js"];
 
-const BOSS_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'left', 'right', 'right'];
+const BOSS_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'right', 'left', 'right'];
 const DIRECTIONS = {
   ArrowUp: 'jump', KeyW: 'jump', ArrowDown: 'defend', KeyS: 'defend',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'
@@ -11405,6 +11448,7 @@ function changeLane(dir) {
   const next = clamp(game.player.targetLane + dir, inset, LANE_COUNT - 1 - inset);
   if (next === game.player.targetLane) return;
   if (bossCrushInsect(game.boss, game.player, next)) {
+    sound.elbow();
     sound.tone(1720, 0.07, 'sine', 0.053, -980);
     sound.tone(335, 0.085, 'triangle', 0.17, -240);
     sound.noise(0.064, 0.22, 2450, 'bandpass', 0.012);
@@ -12158,7 +12202,7 @@ function updateBossFight(dt) {
     case 'insectSlashHit':
       sound.noise(0.14, 0.13, 1580, 'bandpass');
       sound.tone(208, 0.19, 'triangle', 0.074, -142);
-      if (event === 'insectSlashHit') startCrash('被虫皇的镰刀击落');
+      if (event === 'insectSlashHit') damageHalf('被虫皇的镰刀击中');
       break;
     case 'insectRamCue':
       sound.tone(278, 0.21, 'triangle', 0.07, 115);
@@ -12167,7 +12211,7 @@ function updateBossFight(dt) {
       sound.noise(0.13, 0.09, 1050, 'bandpass');
       break;
     case 'insectRamHit':
-      startCrash('未能弹反虫皇的冲撞');
+      damageHalf('未能弹反虫皇的冲撞');
       break;
     case 'tvStun':
       game.player.targetLane = Math.round(game.player.x / LANE_WIDTH) + 2;

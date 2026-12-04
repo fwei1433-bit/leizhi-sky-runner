@@ -172,6 +172,13 @@ function drawBody(ctx, tier, open) {
   line(ctx, [-5,28, 0,32, 5,28], '#b18570', 1);
 }
 
+function slashPose(boss, progress) {
+  if (boss.insect.attackLane === boss.insect.headLane) {
+    return [lerp(0.52, 0.66, progress), lerp(0.20, 0.34, progress)];
+  }
+  return [lerp(0.57, 0.74, progress), lerp(-1.04, -0.93, progress)];
+}
+
 function limbs(boss, side, time) {
   const p = clamp((boss.age + time) / boss.duration, 0, 1);
   const selected = side === boss.insect.side;
@@ -183,16 +190,18 @@ function limbs(boss, side, time) {
     }
     case 'insectApproach': return [-1.30 * (1 - p * 0.88) + hover, lerp(-0.78, -0.10, p)];
     case 'insectLift': return selected ? [-0.11 - Math.min(1, p * 2.1) * 1.19, -0.28 - p * 0.38] : [p * 0.30, p * 0.19];
-    case 'insectSlash': return selected ? [0.64 + p * 0.31, 0.68 - p * 0.48] : [-0.18, 0.02];
+    case 'insectSlash': return selected ? slashPose(boss, p) : [-0.18, 0.02];
+    case 'insectClawRecover': {
+      const [tilt, wrist] = selected ? slashPose(boss, 1) : [-0.18, 0.02];
+      const settle = easeOutCubic(p);
+      return [lerp(tilt, hover, settle), lerp(wrist, -0.09 + hover, settle)];
+    }
     case 'insectRamCoil': return [0.15 - p * 0.82, 0.20 + p * 0.70];
     case 'insectRam': return [0.36 - p * 0.34, -0.97 + p * 0.35];
     case 'insectRebound': return [lerp(0.10, hover, p), lerp(-0.61, -0.09 + hover, p)];
     case 'insectStun': return [0.72 + hover * 0.6, -0.19 + hover];
     case 'insectShift': {
       const settle = easeOutCubic(Math.min(1, p * 1.6));
-      if (boss.previousPhase === 'insectSlash') {
-        return [lerp(selected ? 0.95 : -0.18, hover, settle), lerp(selected ? 0.20 : 0.02, -0.09, settle)];
-      }
       if (boss.previousPhase === 'insectStun') return [lerp(0.72, hover, settle), lerp(-0.19, -0.09, settle)];
       return [hover, -0.09 + hover];
     }
@@ -329,6 +338,29 @@ function drawBursts(ctx, boss, project, crashTime) {
   }
 }
 
+function drawClawWarning(ctx, boss, project) {
+  const x = LANE_CENTERS[boss.insect.attackLane];
+  const progress = clamp(boss.age / boss.duration, 0, 1);
+  ctx.save();
+  ctx.beginPath();
+  for (let step = 0; step < 32; step++) {
+    const angle = step * TAU / 32;
+    const point = project(x + Math.cos(angle) * LANE_WIDTH * 0.43, 0.06, 0.7 + Math.sin(angle) * 3);
+    if (step === 0) ctx.moveTo(point.x, point.y);
+    else ctx.lineTo(point.x, point.y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = `rgba(255, 58, 78, ${lerp(0.10, 0.22, progress)})`;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(94, 21, 55, 0.45)';
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(255, 83, 102, ${lerp(0.8, 1, progress)})`;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawRift(ctx, boss, project, crashTime) {
   const age = (boss.age + crashTime) / boss.duration;
   if (boss.phase !== 'insectSlash' || age >= 1) return;
@@ -410,6 +442,7 @@ export function createInsectArt(ctx, project) {
     if (stunned) drawStun(sprite, time);
     sprite.restore();
 
+    if (boss.phase === 'insectLift') drawClawWarning(ctx, boss, project);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     if (falling) ctx.globalAlpha = 1 - clamp(boss.age / boss.duration, 0, 1);

@@ -103,9 +103,10 @@ function pickAttack(boss, phase) {
     return 'insectRamCue';
   }
   state.slashes++;
-  state.attackLane = pick(MIDDLE.filter(lane => Math.abs(lane - state.headLane) === 1), boss.random);
-  state.side = Math.sign(state.attackLane - state.headLane);
-  phase(boss, 'insectLift', state.tier ? 0.30 : 0.44);
+  const clawLane = pick(MIDDLE.filter(lane => Math.abs(lane - state.headLane) === 1), boss.random);
+  state.side = Math.sign(clawLane - state.headLane);
+  state.attackLane = boss.random() < 0.5 ? state.headLane : clawLane;
+  phase(boss, 'insectLift', state.tier ? 0.9 : 1.1);
   return null;
 }
 
@@ -129,7 +130,7 @@ export function strikeInsect(boss, phase) {
   state.strikeAt = boss.time;
   if (--boss.hp === 0) {
     phase(boss, 'victory', 0.95);
-  } else if (boss.hp === 30 && !state.tier) {
+  } else if (boss.hp <= boss.maxHp * 0.3 && !state.tier) {
     state.tier = 1;
     state.redKills = 0;
     state.parries = 0;
@@ -190,6 +191,9 @@ export function advanceInsect(boss, dt, player, previousX, phase) {
       }
       break;
     case 'insectSlash':
+      if (elapsed) phase(boss, 'insectClawRecover', state.tier ? 0.46 : 0.56);
+      break;
+    case 'insectClawRecover':
       if (elapsed) reposition(boss, phase);
       break;
     case 'insectRamCoil':
