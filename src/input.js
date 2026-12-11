@@ -9,7 +9,7 @@ const DIRECTIONS = {
 
 export function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+  const { beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   const entered = [];
   let previousLevel;
@@ -44,6 +44,12 @@ export function bindInput(game, canvas, dom, audio, controls) {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (dom.encounterGuide.open) return;
+    if (game.state === STATE.OVER && e.code === 'Space') {
+      e.preventDefault();
+      if (!e.repeat) (dom.nextLevel.hidden ? restartResult : advanceToNextLevel)();
+      return;
+    }
     if (game.state === STATE.PLAYING && game.boss?.phase === 'tvStun') {
       e.preventDefault();
       if (!e.repeat) consumeStunInput();
@@ -85,9 +91,8 @@ export function bindInput(game, canvas, dom, audio, controls) {
     }
 
     if (game.state === STATE.OVER) {
-      if (code === 'Space' || code === 'KeyR' || code === 'Enter') {
-        beginRun();
-      }
+      if (code === 'KeyR') restartResult();
+      else if (code === 'Enter' || code === 'NumpadEnter') (dom.nextLevel.hidden ? restartResult : advanceToNextLevel)();
       return;
     }
 
@@ -159,7 +164,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
   });
   dom.resumeBtn.addEventListener('click', () => { sound.init(); resumeGame(); });
   dom.menuFromPause.addEventListener('click', returnToMenu);
-  dom.restartBtn.addEventListener('click', () => { sound.init(); beginRun(); });
+  dom.restartBtn.addEventListener('click', restartResult);
   dom.restartFromPause.addEventListener('click', () => { sound.init(); beginRun(); });
   dom.difficultyOptions.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-difficulty]');
@@ -168,10 +173,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
     setDifficulty(btn.dataset.difficulty);
   });
   dom.backToStart.addEventListener('click', returnToMenu);
-  dom.nextLevel.addEventListener('click', () => {
-    selectLevel(game.level.number + 1);
-    returnToMenu();
-  });
+  dom.nextLevel.addEventListener('click', advanceToNextLevel);
   dom.levelMode.addEventListener('click', () => setMode('levels'));
   dom.endlessMode.addEventListener('click', () => setMode('endless'));
   dom.wardrobeMode.addEventListener('click', () => setMode('wardrobe'));

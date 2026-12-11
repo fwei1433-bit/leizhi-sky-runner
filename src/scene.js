@@ -1361,7 +1361,7 @@ export function createScene(game, ctx, camera) {
     if (swing) {
       let target;
       if (swing.targetX !== undefined && game.boss.time - swing.at < swing.duration) {
-        const wing = project(...meleeWingPoint(game.boss.kind, swing.targetX, swing.targetZ, swing.direction));
+        const wing = project(...meleeWingPoint(game.boss.kind, swing.targetX, swing.targetZ, swing.direction, swing.playerX));
         const dx = wing.x - p.x, dy = wing.y - p.y - bob;
         const cosine = Math.cos(tilt), sine = Math.sin(tilt);
         target = [(dx * cosine + dy * sine) / scaleUp, (dy * cosine - dx * sine) / scaleUp];

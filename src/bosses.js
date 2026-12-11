@@ -1,4 +1,4 @@
-import { advanceTelevision, advanceTelevisionParts, startTelevision } from './television.js';
+import { advanceTelevision, advanceTelevisionParts, shatterTelevisionObjects, startTelevision, televisionInReach, TV_SHATTER_TIME } from './television.js';
 import { advanceInsect, createInsect, hitRedBug, insectPrompt, parryInsect, strikeInsect } from './insect-boss.js';
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, damp, easeInOutCubic, lerp } from './math.js';
@@ -9,7 +9,7 @@ export const BOSSES = Object.freeze({
   5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d',
     guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
   10: { kind: 'television', name: '狂频电视机', hp: 4, color: '#e7a95d',
-    guide: '避开齿轮。眩晕时快速连按任意键，两次挣脱后从侧面追近按 F。' },
+    guide: '避开齿轮和零件。挣脱两次眩晕后，飞到电视机附近按 F。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
     guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
   20: { kind: 'insect', name: '镰翼虫皇', hp: 50, color: '#d7a6fc',
@@ -82,7 +82,7 @@ export function createBoss(number, random = Math.random) {
     ...spec, maxHp: spec.hp, random, time: 0, phase: 'arrival', age: 0, duration: 2.65,
     x: 0, z: FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
     insect: spec.kind === 'insect' ? createInsect() : null,
-    salvo: 0, tvGears: [], tvParts: [], tvPartTimer: 0.8, tvEscapes: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
+    salvo: 0, tvGears: [], tvParts: [], tvBursts: [], tvPartTimer: 0.8, tvEscapes: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
     kingAttack: null, kingCursor: 0, kingPatterns: [], kingLastCloudWidth: 0, kingRecentBirdLanes: [], kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
@@ -178,7 +178,9 @@ function hitBoss(boss) {
   const perfect = boss.kind === 'missile' && boss.perfectParry && !boss.missedDodge;
   boss.hp = Math.max(0, boss.hp - (perfect ? 2 : 1));
   boss.hitAt = boss.time;
-  boss.hitPosition = { x: boss.x, z: boss.z, side: boss.phase === 'vulnerable' ? boss.elbow.direction : 0 };
+  const swing = boss.phase === 'vulnerable' ? boss.elbow : null;
+  boss.hitPosition = { x: boss.x, z: boss.z, side: swing?.direction ?? 0, playerX: swing?.playerX };
+  if (boss.kind === 'television') shatterTelevisionObjects(boss);
   if (boss.hp === 0) phase(boss, 'victory', 1.25);
   else if (boss.kind === 'laser' || boss.kind === 'birdKing' || boss.kind === 'television') phase(boss, 'breakaway', 0.46);
   else if (boss.kind === 'missile') phase(boss, 'retreat', 0.49);
@@ -201,9 +203,10 @@ function isAlongside(boss, player) {
 }
 
 export function bossCanMelee(boss, player) {
-  return boss.phase === 'vulnerable' && boss.duration - boss.age > ELBOW_REQUIRED_TIME &&
-    !boss.elbow?.pending && boss.time >= (boss.elbow?.at ?? -Infinity) + ELBOW_TIME &&
-    isAlongside(boss, player);
+  if (boss.phase !== 'vulnerable' || boss.elbow?.pending ||
+      boss.time < (boss.elbow?.at ?? -Infinity) + ELBOW_TIME) return false;
+  if (boss.kind === 'television') return boss.age < boss.duration && televisionInReach(boss, player);
+  return boss.duration - boss.age > ELBOW_REQUIRED_TIME && isAlongside(boss, player);
 }
 
 export function carrierCanLaunch(boss) {
@@ -217,8 +220,8 @@ export function bossAction(boss, player) {
     return 'launch';
   }
   if (!bossCanMelee(boss, player)) return null;
-  boss.elbow = { at: boss.time, direction: Math.sign(boss.x - player.x), duration: ELBOW_TIME,
-    pending: true, targetX: boss.x, targetZ: boss.z };
+  boss.elbow = { at: boss.time, direction: Math.sign(boss.x - player.x) || 1, duration: ELBOW_TIME,
+    pending: true, targetX: boss.x, targetZ: boss.z, playerX: player.x };
   return 'elbow';
 }
 
@@ -391,7 +394,8 @@ function patrol(boss, dt, player) {
 }
 
 function advanceWeakFlight(boss, dt, player, forwardSpeed) {
-  if (boss.age >= boss.duration) {
+  const television = boss.kind === 'television';
+  if (boss.age >= boss.duration && !(television && boss.elbow?.pending)) {
     if (boss.elbow) boss.elbow.pending = false;
     phase(boss, 'breakaway', 0.46);
     return 'breakaway';
@@ -404,7 +408,7 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
     Math.max(1.25, (boss.z - FORMATION_Z) * 5));
   boss.z = Math.max(FORMATION_Z, boss.z - closingSpeed * dt);
 
-  const contact = boss.z < 2.05 && Math.abs(player.x - boss.x) < 1.14 && Math.abs(player.y ?? 0) < 0.77;
+  const contact = !television && boss.z < 2.05 && Math.abs(player.x - boss.x) < 1.14 && Math.abs(player.y ?? 0) < 0.77;
   const newContact = contact && !boss.bodyContact;
   boss.bodyContact = contact;
   if (newContact) {
@@ -418,6 +422,7 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
   swing.targetZ = boss.z;
   if (boss.time - swing.at < ELBOW_IMPACT_TIME) return null;
   swing.pending = false;
+  if (television) return hitBoss(boss);
   const stillBeside = isAlongside(boss, player) && swing.direction === Math.sign(boss.x - player.x);
   return stillBeside ? hitBoss(boss) : 'elbowMiss';
 }
@@ -443,6 +448,9 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
   boss.time += dt;
   boss.age += dt;
   if (boss.kind === 'insect') return advanceInsect(boss, dt, player, previousX, phase);
+  if (boss.kind === 'television' && boss.tvBursts.length && boss.time - boss.hitAt >= TV_SHATTER_TIME) {
+    boss.tvBursts.length = 0;
+  }
   const elapsed = boss.age >= boss.duration;
   const easing = easeInOutCubic(clamp(boss.age / boss.duration, 0, 1));
   if (boss.kind === 'birdKing' && (boss.phase === 'kingWindup' || boss.phase === 'kingAttack')) {
@@ -458,6 +466,14 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
 
   if (boss.phase.startsWith('tv')) {
     return advanceTelevision(boss, dt, player, previousX, forwardSpeed ?? 30, phase, finishAssault);
+  }
+
+  if (boss.kind === 'television' && boss.phase === 'vulnerable') {
+    const event = advanceWeakFlight(boss, dt, player, forwardSpeed ?? 30);
+    if (event === 'bossHit') return event;
+    const part = advanceTelevisionParts(boss, dt, player, previousX, forwardSpeed ?? 30);
+    boss.tvPreviousY = player.y ?? 0;
+    return event ?? part;
   }
 
   const televisionPart = boss.kind === 'television' && boss.phase !== 'victory'
@@ -563,51 +579,55 @@ export function bossPrompt(boss, player) {
   if (boss.special) {
     const special = boss.special, info = SPECIALS[special.key];
     const hint = special.height === 'high' ? '保持低空' : special.height === 'low' ? '准备飞跃' : info.hint;
-    return { text: info.name + ' ' + (special.beat + 1) + '/' + info.beats + ' · ' + hint };
+    return { text: info.name + ' ' + (special.beat + 1) + '/' + info.beats + '，' + hint };
   }
   if (kind === 'carrier') {
     if (boss.missile) return { text: '导弹飞向运输机' };
     if (state === 'carrierWeak') {
       const charge = clamp(boss.age / boss.duration, 0, 1);
-      if (carrierCanLaunch(boss)) return { text: '运输机虚弱 · 现在开火', action: '发射导弹', key: 'F', charge };
-      return { text: '运输机虚弱 · 还差 ' + (3 - boss.parts) + ' 个零件', charge };
+      if (carrierCanLaunch(boss)) return { text: '运输机虚弱，现在开火', action: '发射导弹', key: 'F', charge };
+      return { text: '运输机虚弱，还差 ' + (3 - boss.parts) + ' 个零件', charge };
     }
-    if (state === 'carrierRecovery') return { text: '运输机受创 · 正在恢复' };
+    if (state === 'carrierRecovery') return { text: '运输机受创，正在恢复' };
     const strike = boss.carrierStrike;
-    const text = strike ? (strike.firing ? '甲板炮正在扫射' : '甲板炮锁定 · 离开紫色航道') :
-      boss.parts >= 3 ? '零件已集齐 · 等待运输机虚弱' :
+    const text = strike ? (strike.firing ? '甲板炮正在扫射' : '甲板炮锁定，离开紫色航道') :
+      boss.parts >= 3 ? '零件已集齐，等待运输机虚弱' :
       '青框亮起时，从相邻航道横移肘击侦察机';
     return { text };
   }
   if (state === 'vulnerable') {
     const charge = clamp(boss.age / boss.duration, 0, 1);
-    if (bossCanMelee(boss, player)) return { text: '已并飞 · 可以肘击', action: '肘击', key: 'F', charge };
-    if (boss.elbow?.pending) return { text: '肘击中 · 保持并飞', charge };
+    if (kind === 'television') {
+      if (bossCanMelee(boss, player)) return { text: '可以肘击', action: '肘击', key: 'F', charge };
+      return { text: boss.elbow?.pending ? '肘击中' : '靠近电视机', charge };
+    }
+    if (bossCanMelee(boss, player)) return { text: '已并飞，可以肘击', action: '肘击', key: 'F', charge };
+    if (boss.elbow?.pending) return { text: '肘击中，保持并飞', charge };
     if (boss.duration - boss.age <= ELBOW_REQUIRED_TIME) return { text: '充能完成，即将拉开距离', charge };
     if (boss.z <= ELBOW_Z && Math.abs(player.y ?? 0) > 0.44) return { text: '回到巡航高度后再肘击', charge };
     const text = boss.z > ELBOW_Z
-      ? kind === 'laser' ? '充能减速 · 从侧面追近' : '力竭减速 · 从侧面追近'
+      ? kind === 'laser' ? '充能减速，从侧面追近' : '力竭减速，从侧面追近'
       : '贴近左侧或右侧的相邻航道';
     return { text, charge };
   }
   if (state === 'warning' || state === 'attack') {
-    if (kind === 'laser') return { text: '激光 ' + (boss.salvo + 1) + ' / ' + LASER_PULSES + ' · 离开粉红航道' };
-    return { text: '第一发 · 追踪导弹正在锁定' };
+    if (kind === 'laser') return { text: '激光 ' + (boss.salvo + 1) + ' / ' + LASER_PULSES + '，离开粉红航道' };
+    return { text: '第一发，追踪导弹正在锁定' };
   }
   if (state === 'inbound') {
     const ready = bossCanParry(boss);
-    return { text: boss.time < boss.earlyUntil ? '稍早了，等蓝光' : ready ? (boss.duration - boss.age <= PERFECT_PARRY_WINDOW ? '金环 · 完美弹反！' : '蓝环 · 可以弹反') : '等锁定框变蓝',
+    return { text: boss.time < boss.earlyUntil ? '稍早了，等蓝光' : ready ? (boss.duration - boss.age <= PERFECT_PARRY_WINDOW ? '金环，完美弹反！' : '蓝环，可以弹反') : '等锁定框变蓝',
       action: '弹反', key: 'S', ready };
   }
-  if (state === 'reflecting') return { text: (boss.perfectParry ? '完美弹反 · 双倍回击' : '弹反成功') + ' · 准备变道' };
+  if (state === 'reflecting') return { text: (boss.perfectParry ? '完美弹反，双倍回击' : '弹反成功') + '，准备变道' };
   if (state === 'dodgeWarning' && boss.salvo === 1 && boss.reflectedHit) {
-    return { text: '弹反已命中 · 躲避后续攻势' };
+    return { text: '弹反已命中，躲避后续攻势' };
   }
   if (state === 'dodgeWarning' || state === 'dodge') {
     const index = boss.salvo + 1;
     const locked = boss.missile?.locked;
-    return { text: '第 ' + index + ' 发 · ' + (locked ? '红色准星已锁定 · 变道或飞跃' : '红色导弹追踪中，等准星锁定') };
+    return { text: '第 ' + index + ' 发，' + (locked ? '红色准星已锁定，变道或飞跃' : '红色导弹追踪中，等准星锁定') };
   }
-  if (state === 'salvoEnd') return { text: boss.reflectedHit ? '武装机过热 · 回击命中' : '武装机过热 · 等待下一次弹反机会' };
+  if (state === 'salvoEnd') return { text: boss.reflectedHit ? '武装机过热，回击命中' : '武装机过热，等待下一次弹反机会' };
   return { text: '对方正在拉开距离' };
 }

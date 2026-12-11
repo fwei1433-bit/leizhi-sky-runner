@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#070b1b">
-<title>类直 · 云海疾行</title>
+<title>类直 / 云海疾行</title>
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -175,12 +175,10 @@
         <nav class="mode-entries" aria-label="选择游戏模式">
           <button type="button" id="levelMode">
             <span class="mode-title">闯关模式</span>
-            <span class="mode-detail">洛杉矶沿海航线 · 20 关</span>
             <span class="mode-arrow" aria-hidden="true">→</span>
           </button>
           <button type="button" id="endlessMode">
             <span class="mode-title">无尽模式</span>
-            <span class="mode-detail">五档难度 · 挑战纪录</span>
             <span class="mode-arrow" aria-hidden="true">→</span>
           </button>
         </nav>
@@ -207,7 +205,7 @@
 
     <section id="levelMenu" class="campaign-menu" aria-labelledby="campaignHeading" hidden>
       <header class="campaign-header">
-        <div><p>闯关模式</p><h2 id="campaignHeading">洛杉矶沿海航线</h2></div>
+        <h2 id="campaignHeading">洛杉矶沿海航线</h2>
         <p class="route-progress" id="levelMapProgress"></p>
       </header>
       <div class="campaign-layout">
@@ -228,10 +226,8 @@
           </div>
         </div>
         <aside class="level-brief" aria-label="所选关卡">
-          <p class="brief-coordinates" id="levelBriefCoords"></p>
           <h3 id="levelBriefTitle"></h3>
           <p class="brief-stars" id="levelBriefStars"></p>
-          <p class="brief-goal" id="levelBriefCoins"></p>
           <p id="levelBriefTip" aria-live="polite"></p>
           <button class="primary-btn" id="levelStartBtn" type="button"><span id="levelStartTitle">起飞</span> <span class="btn-key">SPACE</span></button>
           <button class="ghost-btn replay-route" id="replayRoute" type="button" hidden>重飞 60 秒航线</button>
@@ -242,7 +238,6 @@
 
     <section id="endlessMenu" class="endless-menu" aria-labelledby="endlessHeading" hidden>
       <h2 id="endlessHeading">无尽模式</h2>
-      <p class="endless-intro">选择难度，挑战最远航程。</p>
       <div class="difficulty-options" id="difficultyOptions" role="group" aria-label="难度">
         <button class="difficulty-btn" type="button" data-difficulty="starter">新手</button>
         <button class="difficulty-btn" type="button" data-difficulty="easy">悠闲</button>
@@ -251,10 +246,8 @@
         <button class="difficulty-btn" type="button" data-difficulty="expert">极限</button>
       </div>
       <div class="difficulty-brief">
-        <p class="difficulty-current" id="difficultyHint"></p>
         <p class="difficulty-summary" id="difficultySummary"></p>
       </div>
-      <p class="endless-pickups">大金币 +5 · 磁铁吸金币 · 护罩挡一次撞击 · 火箭冲刺 5 秒</p>
       <div class="start-actions">
         <button class="primary-btn" id="startBtn" type="button">起飞 <span class="btn-key">SPACE</span></button>
         <span class="start-meta">最佳航程 <b id="startBest">0 m</b></span>
@@ -291,14 +284,13 @@
         </details>
       </div>
     </section>
-    <p class="map-source"><a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless by EOX IT Services GmbH</a><span> · Contains modified Copernicus Sentinel data 2016 &amp; 2017 · </span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
+    <p class="map-source"><a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless by EOX IT Services GmbH</a><span> / Contains modified Copernicus Sentinel data 2016 &amp; 2017 / </span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
   </main>
 </div>
 <div class="screen hidden" id="pauseScreen">
   <div class="modal-card">
     <div class="pause-icon" aria-hidden="true"></div>
     <h2 class="modal-title">悬停中</h2>
-    <p class="modal-desc">按 P / Esc 或点击「继续飞行」。</p>
     <div class="modal-actions" style="margin-top:23px">
       <button class="ghost-btn" id="menuFromPause" type="button">返回菜单</button>
       <button class="ghost-btn" id="restartFromPause" type="button">重新起飞</button>
@@ -330,14 +322,22 @@
         <strong id="finalBest">0<em>m</em></strong>
       </div>
     </div>
-    <div class="modal-actions">
+    <div class="modal-actions result-actions">
       <button class="ghost-btn" id="backToStart" type="button">返回菜单</button>
-      <button class="primary-btn" id="restartBtn" type="button"><span id="restartTitle">再次起飞</span> <span class="btn-key">SPACE</span></button>
-      <button class="ghost-btn hidden" id="nextLevel" type="button">下一关</button>
+      <button class="primary-btn" id="nextLevel" type="button" hidden>下一关 <span class="btn-key">SPACE</span></button>
+      <button class="primary-btn" id="restartBtn" type="button"><span id="restartTitle">再次起飞</span> <span class="btn-key" id="restartKey">SPACE</span></button>
     </div>
-    <p class="screen-note">按 R / Space 也可以直接重新开始</p>
   </div>
 </div>
+
+<dialog class="encounter-guide" id="encounterGuide" aria-labelledby="encounterTitle" aria-describedby="encounterText">
+  <h2 id="encounterTitle"></h2>
+  <canvas id="encounterArt" width="640" height="250" role="img"></canvas>
+  <p id="encounterText"></p>
+  <form method="dialog">
+    <button class="primary-btn" type="submit" autofocus>继续飞行</button>
+  </form>
+</dialog>
 
 <script type="module" src="./src/game.js"></script>
 </body>

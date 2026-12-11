@@ -37,28 +37,28 @@ export const DIFFICULTIES = Object.freeze({
     severity: 0.24, itemFactor: 1.26,
     baseSpeed: 19, maxSpeed: 32, timeToMaxSpeed: 175,
     obstacleFactor: 0.68, laneChangeChance: 0.45, birdStart: 167, birdGap: 90, stormStart: 11,
-    summary: '每行障碍较少 · 撞云扣半血'
+    summary: '每行障碍较少，撞云扣半血'
   },
   normal: {
     key: 'normal', name: '标准', tag: '均衡航程',
     severity: 0.54, itemFactor: 1.04,
     baseSpeed: 22, maxSpeed: 39, timeToMaxSpeed: 170,
     obstacleFactor: 0.9, laneChangeChance: 0.51, birdStart: 145, birdGap: 83, stormStart: 9,
-    summary: '连续障碍 · 撞云扣半血'
+    summary: '连续障碍，撞云扣半血'
   },
   hard: {
     key: 'hard', name: '困难', tag: '高速飞行',
     severity: 0.97, itemFactor: 0.73,
     baseSpeed: 26, maxSpeed: 51, timeToMaxSpeed: 165,
     obstacleFactor: 1.28, laneChangeChance: 0.63, birdStart: 118, birdGap: 70, stormStart: 6,
-    summary: '更快升速 · 频繁变道 · 撞云扣半血'
+    summary: '更快升速，频繁变道，撞云扣半血'
   },
   expert: {
     key: 'expert', name: '极限', tag: '高压航线',
     severity: 1.28, itemFactor: 0.56,
     baseSpeed: 29, maxSpeed: 61, timeToMaxSpeed: 160,
     obstacleFactor: 1.57, laneChangeChance: 0.74, birdStart: 96, birdGap: 58, stormStart: 4,
-    summary: '最高航速 · 密集障碍与雷雨 · 补给稀少'
+    summary: '最高航速，密集障碍与雷雨，补给稀少'
   }
 });
 export const DEFAULT_DIFFICULTY = 'normal';

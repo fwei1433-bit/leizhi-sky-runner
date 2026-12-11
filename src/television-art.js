@@ -1,5 +1,6 @@
 import { LANE_CENTERS } from './config.js';
 import { TAU, clamp } from './math.js';
+import { TV_SHATTER_TIME } from './television.js';
 
 const ink = '#252035';
 const metal = '#93949b';
@@ -148,6 +149,65 @@ export function drawTelevisionObjects(ctx, boss, project) {
     }
     ctx.restore();
   }
+  const age = boss.time - boss.hitAt;
+  if (age < TV_SHATTER_TIME) {
+    for (const burst of boss.tvBursts) drawPartBurst(ctx, project, burst, age);
+  }
+}
+
+function drawPartBurst(ctx, project, burst, age) {
+  const point = project(LANE_CENTERS[burst.lane], burst.gear ? 0.62 : 0.73, burst.z - age * 4);
+  const scale = point.s * (burst.gear ? 1 : 0.72);
+  const life = age / TV_SHATTER_TIME;
+  const scatter = 0.48 + (1 - (1 - life) ** 2) * 2.45;
+  ctx.save();
+  ctx.translate(point.x, point.y);
+  ctx.scale(scale, scale);
+  if (life < 0.37) {
+    const flash = 1 - life / 0.37;
+    ctx.globalAlpha = flash;
+    ctx.strokeStyle = '#ffc477';
+    ctx.lineWidth = 0.08;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.52 + life * 4, 0, TAU);
+    ctx.stroke();
+    ctx.save();
+    ctx.rotate(burst.seed * TAU);
+    ctx.scale(flash, flash);
+    ctx.fillStyle = '#fff1c5';
+    ctx.beginPath();
+    ctx.moveTo(0, -0.66);
+    ctx.lineTo(0.12, -0.12);
+    ctx.lineTo(0.58, 0);
+    ctx.lineTo(0.12, 0.11);
+    ctx.lineTo(0, 0.55);
+    ctx.lineTo(-0.13, 0.1);
+    ctx.lineTo(-0.58, 0);
+    ctx.lineTo(-0.11, -0.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1 - life ** 1.5;
+  const count = burst.gear ? 12 : 9;
+  for (let index = 0; index < count; index++) {
+    const angle = index * TAU / count + burst.seed * TAU + (index % 3) * 0.14;
+    const offset = scatter * (0.68 + (index % 4) * 0.21);
+    const x = Math.cos(angle) * offset;
+    const y = Math.sin(angle) * offset * 0.79 + life ** 2 * 0.88;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle + life * (index % 2 ? -4 : 5));
+    if (index % 3 === 0) {
+      rect(ctx, -0.15, -0.19, 0.31, 0.36, ink);
+      rect(ctx, -0.12, -0.15, 0.24, 0.18, burst.gear ? metal : '#bd8d72');
+      rect(ctx, -0.11, -0.14, 0.2, 0.06, highlight);
+    } else {
+      rect(ctx, -0.12, -0.06, 0.24, 0.11, index % 2 ? '#fdd086' : '#ff9966');
+    }
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 export function drawTelevisionStun(ctx, boss, player, W) {

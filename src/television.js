@@ -1,6 +1,22 @@
 import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, LOW_CLEAR_HEIGHT } from './config.js';
 import { lerp } from './math.js';
 
+export const TV_SHATTER_TIME = 0.58;
+
+export function televisionInReach(boss, player) {
+  return Math.hypot((boss.x - player.x) / 4, boss.z / 5.4) <= 1;
+}
+
+export function shatterTelevisionObjects(boss) {
+  boss.tvBursts = [
+    ...boss.tvParts.map(part => ({ ...part, gear: false })),
+    ...boss.tvGears.map(gear => ({ ...gear, gear: true }))
+  ];
+  boss.tvParts.length = 0;
+  boss.tvGears.length = 0;
+  boss.tvPartTimer = 0.55;
+}
+
 export function televisionTap(boss) {
   if (boss?.phase !== 'tvStun' || boss.age >= boss.duration) return false;
   if (++boss.tvTaps < boss.tvRequired) return true;
@@ -18,6 +34,7 @@ export function startTelevision(boss, phase) {
 }
 
 export function advanceTelevisionParts(boss, dt, player, previousX, speed) {
+  if (boss.time - boss.hitAt < TV_SHATTER_TIME) return null;
   let event = null;
   const stunned = boss.phase === 'tvStun';
   boss.tvPartTimer -= dt;

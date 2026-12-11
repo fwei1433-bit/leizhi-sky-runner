@@ -12,7 +12,7 @@ import { activateField, resolveCharge } from './lightning.js';
 import { createWeather, warningPulse } from './weather.js';
 import { getLevel, flightSpeed, levelDistance, levelStars, loadLevelStars, saveLevelStars } from './levels.js';
 import { coinPickupFraction } from './coins.js';
-import { LEVEL_ROUTE, createLevelMap } from './level-map.js';
+import { createLevelMap } from './level-map.js';
 import { createSession } from './session.js';
 import { getGameDom } from './dom.js';
 import { createAudio } from './audio.js';
@@ -25,6 +25,7 @@ import { createHomeScene, getShowcaseLayout } from './home-scene.js';
 import { createWardrobe } from './wardrobe.js';
 import { bindShowcaseDrag, createShowcaseOrbit } from './showcase-orbit.js';
 import { bindInput } from './input.js';
+import { createEncounterGuides } from './encounter-guides.js';
 import {
   BOSSES, createBoss, advanceBoss, bossAction, bossParry, bossScoutElbow,
   bossCrushInsect, bossInsectParry, bossInsectStrike, loadBossCheckpoints, saveBossCheckpoints
@@ -37,6 +38,7 @@ const dom = getGameDom();
 const levelMap = createLevelMap(dom);
 const audio = createAudio(dom);
 const { sound, updateMuteButton } = audio;
+const guides = createEncounterGuides(game, dom, sound);
 const camera = createCamera(game, canvas, ctx);
 const { getPlayerScreen, laneCenter, project } = camera;
 const {
@@ -89,6 +91,7 @@ function layoutShowcaseGrip() {
 }
 
 function resetWorld(skipCourse = false) {
+  game.levelCleared = false;
   buildBackground();
   game.distance = 0;
   game.prevDistance = 0;
@@ -238,7 +241,8 @@ function tryDefense() {
 }
 
 function tryBossAction(fromKeyboard = false) {
-  if (game.state !== STATE.PLAYING || !game.boss || dom.bossAction.hidden) return;
+  if (game.state !== STATE.PLAYING || !game.boss ||
+      (dom.bossAction.hidden && game.boss.kind !== 'television')) return;
   const result = bossAction(game.boss, game.player);
   if (!result) return;
   if (result === 'launch') sound.defense();
@@ -305,29 +309,25 @@ function exitGame() {
 
 function renderLevelMenu() {
   const number = game.selectedLevel;
-  const level = getLevel(number);
   levelMap.update(number, game.levelProgress);
   const briefing = {
     1: ['低云', '用 ← / → 变道，或按 ↑ / 空格飞越低云。'],
-    2: ['高云', '优先变道。也可提前飞跃，让直升机在越过整格时保持高位。'],
-    3: ['海鸟', '海鸟从斜上方飞入。接近两格时，避开红色虚线框标出的航道。'],
-    4: ['连续避障', '提前看前方两行，留出变道或飞跃的空间。'],
-    5: ['雷电天气', '天空变紫后留意红色闪电提示。它快速闪烁时按 S / ↓ 开启防御。'],
-    18: ['高云警戒', '看到高云时尽早变道，或保持高度飞越整格。撞上高云会损失一格耐久。']
+    2: ['高云'],
+    3: ['海鸟'],
+    4: ['连续避障'],
+    18: ['高云警戒']
   };
-  const [topic, tip] = briefing[number] ?? ['云海巡航', '留意高云、海鸟与雷电预警，沿途收集金币。'];
+  const [topic, tip] = briefing[number] ?? ['云海巡航'];
   const boss = BOSSES[number];
   const checkpoint = game.bossCheckpoints[number] !== undefined;
-  dom.levelBriefTitle.textContent = '第 ' + number + ' 关 · ' + (boss?.name ?? topic);
-  dom.levelBriefTip.textContent = boss
-    ? (checkpoint ? '终点存档已保存。' : '飞行满 60 秒后进入 Boss 战。' + (number === 5 ? tip : '')) + boss.guide
-    : tip;
+  dom.levelBriefTitle.textContent = '第 ' + number + ' 关  ' + (boss?.name ?? topic);
+  dom.levelBriefTip.textContent = boss && !checkpoint ? '飞行满 60 秒后进入 Boss 战。' : tip ?? '';
+  dom.levelBriefTip.hidden = !dom.levelBriefTip.textContent;
   dom.levelStartTitle.textContent = checkpoint ? '继续 Boss 战' : '起飞';
   dom.replayRoute.hidden = !checkpoint;
-  dom.levelBriefCoins.textContent = '60 秒 · 大金币 ' + level.bigCoins + ' · 小金币 ' + (level.coins - level.bigCoins * 5);
-  dom.levelBriefCoords.textContent = LEVEL_ROUTE[number - 1].map(value => value.toFixed(7)).join(', ');
   const stars = game.levelProgress[number - 1];
-  dom.levelBriefStars.textContent = stars ? '★'.repeat(stars) + ' · ' + stars + ' 星' : '尚未通关';
+  dom.levelBriefStars.textContent = stars ? '★'.repeat(stars) : '尚未通关';
+  dom.levelBriefStars.setAttribute('aria-label', stars ? stars + ' 星' : '尚未通关');
   dom.levelMapProgress.textContent = '已通关 ' + game.levelProgress.filter(Boolean).length + ' / ' + LEVEL_COUNT;
 }
 
@@ -356,6 +356,16 @@ function returnToMenu() {
 
 function startDeveloperBoss() {
   beginRun(false, true);
+}
+
+function restartResult() {
+  beginRun(game.levelCleared);
+}
+
+function advanceToNextLevel() {
+  if (!game.levelCleared || game.level.number >= LEVEL_COUNT) return;
+  selectLevel(game.level.number + 1);
+  beginRun(true);
 }
 
 function beginRun(replayRoute = false, practice = false) {
@@ -419,6 +429,7 @@ function enterBoss() {
   document.body.classList.add('is-playing');
   updateLightningHud();
   updateHud();
+  if (game.boss.kind === 'laser') guides.show('laser');
 }
 
 function pauseGame() {
@@ -452,7 +463,7 @@ function finishGameOver(cleared = false) {
   sound.stopCrashEffect();
   game.runScore = Math.floor(game.distance * 0.72);
   const level = game.level;
-  const earnedStars = cleared && !game.bossPractice;
+  const earnedStars = game.levelCleared = Boolean(level && cleared && !game.bossPractice);
   const stars = earnedStars ? levelStars(game.coinsCollected, level.coins) : 0;
   if (earnedStars) {
     game.levelProgress[level.number - 1] = Math.max(game.levelProgress[level.number - 1], stars);
@@ -463,18 +474,17 @@ function finishGameOver(cleared = false) {
     saveBest(game.bestDistance);
   }
   const boss = game.boss;
-  dom.resultTitle.textContent = cleared ? (boss ? 'Boss 已击败' : '关卡通过') :
+  dom.resultTitle.textContent = cleared ? (game.bossPractice ? '练习完成' : boss ? 'Boss 已击败' : '关卡通过') :
     boss ? 'Boss 挑战失败' : level ? '关卡未通过' : '航程结束';
   dom.resultStars.classList.toggle('hidden', !earnedStars);
-  dom.resultStars.textContent = earnedStars ? '★'.repeat(stars) + '  ' + stars + ' 星' + (stars === 4 ? ' · 全金币' : '') : '';
-  if (game.bossPractice) {
-    dom.crashReason.textContent = cleared ? boss.name + ' · 开发者练习完成' : (game.crash?.reason ?? '机体坠毁') + ' · 可直接重试 Boss 战';
-  } else {
-    dom.crashReason.textContent = cleared ? (boss ? boss.name + ' · 关卡通过' : level.name + ' · 已生存 60 秒') :
-      (game.crash?.reason ?? '机体坠毁') + (boss ? ' · 终点已存档，可直接重试' : '');
-  }
-  dom.restartTitle.textContent = boss ? (cleared ? '再战 Boss' : '重试 Boss 战') : '再次起飞';
-  dom.nextLevel.classList.toggle('hidden', !earnedStars || level.number === LEVEL_COUNT);
+  dom.resultStars.textContent = earnedStars ? '★'.repeat(stars) + (stars === 4 ? '  全金币' : '') : '';
+  dom.crashReason.textContent = cleared ? boss?.name ?? '' : game.crash?.reason ?? '机体坠毁';
+  dom.crashReason.hidden = !dom.crashReason.textContent;
+  const hasNext = earnedStars && level.number < LEVEL_COUNT;
+  dom.restartTitle.textContent = earnedStars ? '重玩本关' : boss ? (cleared ? '再战 Boss' : '重试 Boss 战') : '再次起飞';
+  dom.restartBtn.className = hasNext ? 'ghost-btn' : 'primary-btn';
+  dom.restartKey.hidden = hasNext;
+  dom.nextLevel.hidden = !hasNext;
   dom.resultExtraLabel.textContent = level ? '金币目标' : '最佳纪录';
   dom.finalDistance.innerHTML = game.runScore.toLocaleString('en-US') + '<em>m</em>';
   dom.finalCoins.textContent = level ? game.coinsCollected + ' / ' + level.coins : game.coinsCollected.toLocaleString('en-US');
@@ -489,6 +499,7 @@ function finishGameOver(cleared = false) {
   updateHud();
   if (cleared) sound.heal();
   else sound.gameover();
+  (hasNext ? dom.nextLevel : dom.restartBtn).focus({ preventScroll: true });
 }
 
 function damageHalf(reason, sourceCell, hitSound) {
@@ -987,6 +998,10 @@ function updateBossFight(dt) {
     case 'bossHit':
       game.shake = boss.hp ? 7 : 14;
       sound.hit();
+      if (boss.kind === 'television' && boss.tvBursts.length) {
+        sound.noise(0.16, 0.12, 2850, 'highpass');
+        sound.tone(580, 0.13, 'triangle', 0.06, -360);
+      }
       if (!boss.hp) {
         const point = project(boss.x, 1.1, boss.z);
         createExplosion(point.x, point.y);
@@ -1004,6 +1019,7 @@ function updateBossFight(dt) {
 }
 
 function update(dt) {
+  if (dom.encounterGuide.open) return;
   game.worldTime += dt;
   sound.rotorSpeed(game.rotorSpeed);
   game.rotorAngle = (game.rotorAngle + game.rotorSpeed * dt) % TAU;
@@ -1104,6 +1120,7 @@ function update(dt) {
     updateHud();
     game.lastHudSync = game.worldTime;
   }
+  guides.checkFlight();
 }
 
 function updateCrash(dt) {
@@ -1155,7 +1172,8 @@ function frame(now) {
       if ((animate || showcaseOrbit.angle !== lastMenuAngle) && now - lastMenuRender >= menuInterval) paintShowcase(now);
     }
   } else {
-    const active = game.state !== STATE.PAUSED && (game.state !== STATE.OVER || game.particles.length > 0);
+    const active = !dom.encounterGuide.open && game.state !== STATE.PAUSED &&
+      (game.state !== STATE.OVER || game.particles.length > 0);
     if (active) update(dt);
     if (game.state === STATE.PLAYING && game.graphicsMode === 'standard') {
       slowFlightFrames = interval > 27 ? slowFlightFrames + 1 : Math.max(0, slowFlightFrames - 1);
@@ -1191,7 +1209,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+    beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;

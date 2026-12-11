@@ -187,8 +187,9 @@ function makeAircraft(kind) {
 const aircraft = Object.fromEntries(['laser', 'missile', 'carrier', 'scout']
   .map(kind => [kind, makeAircraft(kind)]));
 
-export function meleeWingPoint(kind, x, z, direction) {
+export function meleeWingPoint(kind, x, z, direction, playerX = x - direction * 2.5) {
   if (kind === 'birdKing') return [x - direction * 2, 0.84, z - 0.14];
+  if (kind === 'television') return [x - direction * Math.min(1.9, Math.abs(x - playerX) * 0.68), 1.02, z - 0.5];
   return [x - direction * 1.93, 0.94, z - 0.87];
 }
 
@@ -425,7 +426,7 @@ export function createBossScene(game, ctx, camera) {
 
   function drawMeleeCue(boss, point) {
     const direction = Math.sign(boss.x - game.player.x);
-    const edge = project(...meleeWingPoint(boss.kind, boss.x, boss.z, direction));
+    const edge = project(...meleeWingPoint(boss.kind, boss.x, boss.z, direction, game.player.x));
     const x = clamp(edge.x, 24, game.W - 24);
     const y = Math.max(104, point.y - clamp(point.s * 0.84, 32, 61));
     ctx.strokeStyle = '#fcdf97';
@@ -593,8 +594,8 @@ export function createBossScene(game, ctx, camera) {
     }
     const hit = 1 - (boss.time - boss.hitAt) / 0.42;
     if (hit > 0) {
-      const { x, z, side: strikeSide } = boss.hitPosition;
-      const origin = strikeSide ? meleeWingPoint(boss.kind, x, z, strikeSide) : [x, 1.05, z];
+      const { x, z, side: strikeSide, playerX } = boss.hitPosition;
+      const origin = strikeSide ? meleeWingPoint(boss.kind, x, z, strikeSide, playerX) : [x, 1.05, z];
       const impact = project(origin[0], origin[1], origin[2] - (1 - hit) * 2.1);
       ctx.globalAlpha = hit;
       for (let i = 0; i < 8; i++) {

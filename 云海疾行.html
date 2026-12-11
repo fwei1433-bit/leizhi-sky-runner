@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#070b1b">
-<title>类直 · 云海疾行</title>
+<title>类直 / 云海疾行</title>
 <style>
 :root{
   --ink:#06101f;
@@ -448,7 +448,6 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"],[data-view="
 .mode-entries button:hover{border-color:#fff;background:#224c6d;transform:translateY(-2px)}
 .mode-entries button:first-child:hover{background:#fff}
 .mode-title{font-size:clamp(19px,1.7vw,24px);font-weight:900}
-.mode-detail{font-size:12px;line-height:1.35;opacity:.85}
 .mode-arrow{position:absolute;right:17px;top:50%;transform:translateY(-50%);font:700 24px/1 var(--ui-font)}
 .home-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px;gap:10px}
 .home-actions button{
@@ -537,7 +536,6 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"],[data-view="
   .home-copy{width:100%}
   .mode-entries{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .mode-entries button{padding:10px 10px 11px 12px;min-height:73px}
-  .mode-detail{font-size:11px}
   .mode-arrow{display:none}
   .home-actions{gap:8px;margin-top:8px}
   .home-actions button{min-height:44px;font-size:14px}
@@ -560,7 +558,6 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"],[data-view="
   .mode-entries{gap:7px}
   .mode-entries button{min-height:58px;padding:7px 30px 7px 11px}
   .mode-title{font-size:17px}
-  .mode-detail{font-size:10px}
   .mode-arrow{right:10px;font-size:17px}
   .home-actions{gap:7px;margin-top:7px}
   .home-actions button{min-height:41px;font-size:13px}
@@ -583,7 +580,6 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"],[data-view="
 .menu-back:hover{background:#1d3945}
 .menu-wordmark{font-size:24px;font-weight:900;letter-spacing:.13em}
 .campaign-header{display:flex;align-items:end;justify-content:space-between;gap:13px;margin-bottom:20px}
-.campaign-header p:first-child{margin:0 0 6px;color:#9fe2d4;font-size:13px;font-weight:750;letter-spacing:.06em}
 .campaign-header h2,.endless-menu h2{font-size:clamp(27px,4vw,55px);line-height:1.08;margin:0;color:#f5f9f5}
 .route-progress{margin:0 0 3px;color:#c0d9dc;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .campaign-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(220px,22vw,296px);gap:17px}
@@ -638,10 +634,8 @@ body:has(.start-screen:is([data-view="home"],[data-view="settings"],[data-view="
   display:flex;flex-direction:column;align-self:start;min-height:335px;
   padding:clamp(16px,2vw,25px);border:1px solid #4b6d763f;border-radius:10px;background:#142b37;color:#c8dadd;
 }
-.brief-coordinates{margin:0;color:#9bd6ce;font:700 11px/1.4 monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
 .level-brief h3{margin:14px 0 5px;color:#f5fbf7;font-size:clamp(22px,2.3vw,30px);line-height:1.25}
 .brief-stars{margin:0 0 18px;color:#f4ce8c;font-size:14px;font-weight:800}
-.brief-goal{margin:0 0 8px;font-size:16px;font-weight:850;color:#edf7f1}
 #levelBriefTip{margin:0 0 20px;min-height:45px;line-height:1.55;font-size:13px}
 .level-brief .primary-btn{width:100%;margin-top:auto}
 .level-brief .replay-route{margin-top:8px;align-self:flex-start}
@@ -695,7 +689,7 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
 .map-source{margin:12px 0 0;color:#afc5cb;font-size:10px;line-height:1.5}
 .map-source a{color:inherit}
 .endless-menu{width:min(710px,100%);padding:28px 0 42px}
-.endless-intro{margin:14px 0 26px;color:#d5e7e9;font-size:18px}
+.endless-menu h2{margin-bottom:20px}
 .difficulty-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
 .difficulty-btn{
   min-height:47px;padding:7px 4px;border:1px solid #5b7981;border-radius:7px;
@@ -704,8 +698,7 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
 .difficulty-btn:hover{border-color:#9ee1d4}
 .difficulty-btn.active{border-color:#aef5e4;background:#9ee4d2;color:#102c32}
 .difficulty-brief{margin:16px 0;padding:15px 17px;border-left:2px solid #a0e6d5;background:#162f3a}
-.difficulty-current{margin:0;color:#dbfcef;font-weight:900}
-.difficulty-summary,.endless-pickups{margin:7px 0 0;color:#c4dadd;font-size:14px;line-height:1.55}
+.difficulty-summary{margin:0;color:#c4dadd;font-size:14px;line-height:1.55}
 .best-line.hidden,.result-stars.hidden,.modal-actions .hidden,[hidden]{display:none!important}
 .result-stars{color:#ffdc85;margin:13px 0 0;font-size:23px;font-weight:900;letter-spacing:.07em}
 .start-actions{
@@ -815,7 +808,17 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
 .pause-icon{display:flex;flex-direction:row;justify-content:center;align-items:center}
 .pause-icon::after{margin-left:7px}
 
-.screen-note{font-size:9px;color:#5d7c8d;letter-spacing:.1em;margin-top:18px}
+.encounter-guide{
+  box-sizing:border-box;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);
+  padding:clamp(15px,4vw,24px);border:1px solid #6fb4cf70;border-radius:19px;
+  background:#10263a;color:#f3faff;box-shadow:0 22px 60px #04101c9c;
+}
+.encounter-guide::backdrop{background:#071724ac}
+.encounter-guide h2{font-size:clamp(24px,5vw,32px);line-height:1.2;margin:0 0 14px}
+.encounter-guide canvas{display:block;width:100%;height:auto;border-radius:12px;border:1px solid #a7d0e53d}
+.encounter-guide p{font-size:15px;line-height:1.65;margin:13px 0 17px}
+.encounter-guide form{display:flex;justify-content:flex-end}
+.encounter-guide button{min-height:44px}
 
 @media (max-width:860px){
   .campaign-layout{grid-template-columns:minmax(0,1fr)}
@@ -843,6 +846,7 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
   .result{padding:10px 9px}
   .result strong{font-size:19px}
   .modal-actions{flex-direction:column-reverse}
+  .result-actions #nextLevel{order:1}
   .ghost-btn{width:100%}
 }
 @media (max-width:560px){
@@ -1051,12 +1055,10 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
         <nav class="mode-entries" aria-label="选择游戏模式">
           <button type="button" id="levelMode">
             <span class="mode-title">闯关模式</span>
-            <span class="mode-detail">洛杉矶沿海航线 · 20 关</span>
             <span class="mode-arrow" aria-hidden="true">→</span>
           </button>
           <button type="button" id="endlessMode">
             <span class="mode-title">无尽模式</span>
-            <span class="mode-detail">五档难度 · 挑战纪录</span>
             <span class="mode-arrow" aria-hidden="true">→</span>
           </button>
         </nav>
@@ -1083,7 +1085,7 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
 
     <section id="levelMenu" class="campaign-menu" aria-labelledby="campaignHeading" hidden>
       <header class="campaign-header">
-        <div><p>闯关模式</p><h2 id="campaignHeading">洛杉矶沿海航线</h2></div>
+        <h2 id="campaignHeading">洛杉矶沿海航线</h2>
         <p class="route-progress" id="levelMapProgress"></p>
       </header>
       <div class="campaign-layout">
@@ -1104,10 +1106,8 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
           </div>
         </div>
         <aside class="level-brief" aria-label="所选关卡">
-          <p class="brief-coordinates" id="levelBriefCoords"></p>
           <h3 id="levelBriefTitle"></h3>
           <p class="brief-stars" id="levelBriefStars"></p>
-          <p class="brief-goal" id="levelBriefCoins"></p>
           <p id="levelBriefTip" aria-live="polite"></p>
           <button class="primary-btn" id="levelStartBtn" type="button"><span id="levelStartTitle">起飞</span> <span class="btn-key">SPACE</span></button>
           <button class="ghost-btn replay-route" id="replayRoute" type="button" hidden>重飞 60 秒航线</button>
@@ -1118,7 +1118,6 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
 
     <section id="endlessMenu" class="endless-menu" aria-labelledby="endlessHeading" hidden>
       <h2 id="endlessHeading">无尽模式</h2>
-      <p class="endless-intro">选择难度，挑战最远航程。</p>
       <div class="difficulty-options" id="difficultyOptions" role="group" aria-label="难度">
         <button class="difficulty-btn" type="button" data-difficulty="starter">新手</button>
         <button class="difficulty-btn" type="button" data-difficulty="easy">悠闲</button>
@@ -1127,10 +1126,8 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
         <button class="difficulty-btn" type="button" data-difficulty="expert">极限</button>
       </div>
       <div class="difficulty-brief">
-        <p class="difficulty-current" id="difficultyHint"></p>
         <p class="difficulty-summary" id="difficultySummary"></p>
       </div>
-      <p class="endless-pickups">大金币 +5 · 磁铁吸金币 · 护罩挡一次撞击 · 火箭冲刺 5 秒</p>
       <div class="start-actions">
         <button class="primary-btn" id="startBtn" type="button">起飞 <span class="btn-key">SPACE</span></button>
         <span class="start-meta">最佳航程 <b id="startBest">0 m</b></span>
@@ -1167,14 +1164,13 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
         </details>
       </div>
     </section>
-    <p class="map-source"><a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless by EOX IT Services GmbH</a><span> · Contains modified Copernicus Sentinel data 2016 &amp; 2017 · </span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
+    <p class="map-source"><a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless by EOX IT Services GmbH</a><span> / Contains modified Copernicus Sentinel data 2016 &amp; 2017 / </span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
   </main>
 </div>
 <div class="screen hidden" id="pauseScreen">
   <div class="modal-card">
     <div class="pause-icon" aria-hidden="true"></div>
     <h2 class="modal-title">悬停中</h2>
-    <p class="modal-desc">按 P / Esc 或点击「继续飞行」。</p>
     <div class="modal-actions" style="margin-top:23px">
       <button class="ghost-btn" id="menuFromPause" type="button">返回菜单</button>
       <button class="ghost-btn" id="restartFromPause" type="button">重新起飞</button>
@@ -1206,14 +1202,22 @@ body:not(.is-playing) .boss-hud,body:not(.is-playing) .boss-action{display:none}
         <strong id="finalBest">0<em>m</em></strong>
       </div>
     </div>
-    <div class="modal-actions">
+    <div class="modal-actions result-actions">
       <button class="ghost-btn" id="backToStart" type="button">返回菜单</button>
-      <button class="primary-btn" id="restartBtn" type="button"><span id="restartTitle">再次起飞</span> <span class="btn-key">SPACE</span></button>
-      <button class="ghost-btn hidden" id="nextLevel" type="button">下一关</button>
+      <button class="primary-btn" id="nextLevel" type="button" hidden>下一关 <span class="btn-key">SPACE</span></button>
+      <button class="primary-btn" id="restartBtn" type="button"><span id="restartTitle">再次起飞</span> <span class="btn-key" id="restartKey">SPACE</span></button>
     </div>
-    <p class="screen-note">按 R / Space 也可以直接重新开始</p>
   </div>
 </div>
+
+<dialog class="encounter-guide" id="encounterGuide" aria-labelledby="encounterTitle" aria-describedby="encounterText">
+  <h2 id="encounterTitle"></h2>
+  <canvas id="encounterArt" width="640" height="250" role="img"></canvas>
+  <p id="encounterText"></p>
+  <form method="dialog">
+    <button class="primary-btn" type="submit" autofocus>继续飞行</button>
+  </form>
+</dialog>
 
 <script>
 (() => {
@@ -1260,28 +1264,28 @@ const DIFFICULTIES = Object.freeze({
     severity: 0.24, itemFactor: 1.26,
     baseSpeed: 19, maxSpeed: 32, timeToMaxSpeed: 175,
     obstacleFactor: 0.68, laneChangeChance: 0.45, birdStart: 167, birdGap: 90, stormStart: 11,
-    summary: '每行障碍较少 · 撞云扣半血'
+    summary: '每行障碍较少，撞云扣半血'
   },
   normal: {
     key: 'normal', name: '标准', tag: '均衡航程',
     severity: 0.54, itemFactor: 1.04,
     baseSpeed: 22, maxSpeed: 39, timeToMaxSpeed: 170,
     obstacleFactor: 0.9, laneChangeChance: 0.51, birdStart: 145, birdGap: 83, stormStart: 9,
-    summary: '连续障碍 · 撞云扣半血'
+    summary: '连续障碍，撞云扣半血'
   },
   hard: {
     key: 'hard', name: '困难', tag: '高速飞行',
     severity: 0.97, itemFactor: 0.73,
     baseSpeed: 26, maxSpeed: 51, timeToMaxSpeed: 165,
     obstacleFactor: 1.28, laneChangeChance: 0.63, birdStart: 118, birdGap: 70, stormStart: 6,
-    summary: '更快升速 · 频繁变道 · 撞云扣半血'
+    summary: '更快升速，频繁变道，撞云扣半血'
   },
   expert: {
     key: 'expert', name: '极限', tag: '高压航线',
     severity: 1.28, itemFactor: 0.56,
     baseSpeed: 29, maxSpeed: 61, timeToMaxSpeed: 160,
     obstacleFactor: 1.57, laneChangeChance: 0.74, birdStart: 96, birdGap: 58, stormStart: 4,
-    summary: '最高航速 · 密集障碍与雷雨 · 补给稀少'
+    summary: '最高航速，密集障碍与雷雨，补给稀少'
   }
 });
 const DEFAULT_DIFFICULTY = 'normal';
@@ -1313,6 +1317,22 @@ modules["television.js"] = (() => {
 const { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, LOW_CLEAR_HEIGHT } = modules["config.js"];
 const { lerp } = modules["math.js"];
 
+const TV_SHATTER_TIME = 0.58;
+
+function televisionInReach(boss, player) {
+  return Math.hypot((boss.x - player.x) / 4, boss.z / 5.4) <= 1;
+}
+
+function shatterTelevisionObjects(boss) {
+  boss.tvBursts = [
+    ...boss.tvParts.map(part => ({ ...part, gear: false })),
+    ...boss.tvGears.map(gear => ({ ...gear, gear: true }))
+  ];
+  boss.tvParts.length = 0;
+  boss.tvGears.length = 0;
+  boss.tvPartTimer = 0.55;
+}
+
 function televisionTap(boss) {
   if (boss?.phase !== 'tvStun' || boss.age >= boss.duration) return false;
   if (++boss.tvTaps < boss.tvRequired) return true;
@@ -1330,6 +1350,7 @@ function startTelevision(boss, phase) {
 }
 
 function advanceTelevisionParts(boss, dt, player, previousX, speed) {
+  if (boss.time - boss.hitAt < TV_SHATTER_TIME) return null;
   let event = null;
   const stunned = boss.phase === 'tvStun';
   boss.tvPartTimer -= dt;
@@ -1405,7 +1426,7 @@ function advanceTelevision(boss, dt, player, previousX, speed, phase, finish) {
   }
   return result;
 }
-return { televisionTap, startTelevision, advanceTelevisionParts, advanceTelevision };
+return { TV_SHATTER_TIME, televisionInReach, shatterTelevisionObjects, televisionTap, startTelevision, advanceTelevisionParts, advanceTelevision };
 })();
 
 modules["insect-boss.js"] = (() => {
@@ -2629,7 +2650,7 @@ return { SPECIALS, makeSpecial, setSpecialBeat, LOW_SPECIAL_CLEARANCE, HIGH_SPEC
 })();
 
 modules["bosses.js"] = (() => {
-const { advanceTelevision, advanceTelevisionParts, startTelevision } = modules["television.js"];
+const { advanceTelevision, advanceTelevisionParts, shatterTelevisionObjects, startTelevision, televisionInReach, TV_SHATTER_TIME } = modules["television.js"];
 const { advanceInsect, createInsect, hitRedBug, insectPrompt, parryInsect, strikeInsect } = modules["insect-boss.js"];
 const { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, ROW_GAP } = modules["config.js"];
 const { clamp, damp, easeInOutCubic, lerp } = modules["math.js"];
@@ -2640,7 +2661,7 @@ const BOSSES = Object.freeze({
   5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d',
     guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
   10: { kind: 'television', name: '狂频电视机', hp: 4, color: '#e7a95d',
-    guide: '避开齿轮。眩晕时快速连按任意键，两次挣脱后从侧面追近按 F。' },
+    guide: '避开齿轮和零件。挣脱两次眩晕后，飞到电视机附近按 F。' },
   15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
     guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
   20: { kind: 'insect', name: '镰翼虫皇', hp: 50, color: '#d7a6fc',
@@ -2713,7 +2734,7 @@ function createBoss(number, random = Math.random) {
     ...spec, maxHp: spec.hp, random, time: 0, phase: 'arrival', age: 0, duration: 2.65,
     x: 0, z: FAR_Z, lanes: [], weakLane: 2, hitPlayer: false,
     insect: spec.kind === 'insect' ? createInsect() : null,
-    salvo: 0, tvGears: [], tvParts: [], tvPartTimer: 0.8, tvEscapes: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
+    salvo: 0, tvGears: [], tvParts: [], tvBursts: [], tvPartTimer: 0.8, tvEscapes: 0, laserShots: 0, missedDodge: false, missile: null, reflectedHit: false, round: 0,
     special: null, specialCount: 0, perfectParry: false,
     kingAttack: null, kingCursor: 0, kingPatterns: [], kingLastCloudWidth: 0, kingRecentBirdLanes: [], kingRows: [], scouts: [], nextScoutAt: 0, carrierWave: 0, wavesThisRound: 0, carrierStrike: null, parts: 0, elbow: null,
     hitAt: -Infinity, parryAt: -Infinity, earlyUntil: 0, bodyContact: false
@@ -2809,7 +2830,9 @@ function hitBoss(boss) {
   const perfect = boss.kind === 'missile' && boss.perfectParry && !boss.missedDodge;
   boss.hp = Math.max(0, boss.hp - (perfect ? 2 : 1));
   boss.hitAt = boss.time;
-  boss.hitPosition = { x: boss.x, z: boss.z, side: boss.phase === 'vulnerable' ? boss.elbow.direction : 0 };
+  const swing = boss.phase === 'vulnerable' ? boss.elbow : null;
+  boss.hitPosition = { x: boss.x, z: boss.z, side: swing?.direction ?? 0, playerX: swing?.playerX };
+  if (boss.kind === 'television') shatterTelevisionObjects(boss);
   if (boss.hp === 0) phase(boss, 'victory', 1.25);
   else if (boss.kind === 'laser' || boss.kind === 'birdKing' || boss.kind === 'television') phase(boss, 'breakaway', 0.46);
   else if (boss.kind === 'missile') phase(boss, 'retreat', 0.49);
@@ -2832,9 +2855,10 @@ function isAlongside(boss, player) {
 }
 
 function bossCanMelee(boss, player) {
-  return boss.phase === 'vulnerable' && boss.duration - boss.age > ELBOW_REQUIRED_TIME &&
-    !boss.elbow?.pending && boss.time >= (boss.elbow?.at ?? -Infinity) + ELBOW_TIME &&
-    isAlongside(boss, player);
+  if (boss.phase !== 'vulnerable' || boss.elbow?.pending ||
+      boss.time < (boss.elbow?.at ?? -Infinity) + ELBOW_TIME) return false;
+  if (boss.kind === 'television') return boss.age < boss.duration && televisionInReach(boss, player);
+  return boss.duration - boss.age > ELBOW_REQUIRED_TIME && isAlongside(boss, player);
 }
 
 function carrierCanLaunch(boss) {
@@ -2848,8 +2872,8 @@ function bossAction(boss, player) {
     return 'launch';
   }
   if (!bossCanMelee(boss, player)) return null;
-  boss.elbow = { at: boss.time, direction: Math.sign(boss.x - player.x), duration: ELBOW_TIME,
-    pending: true, targetX: boss.x, targetZ: boss.z };
+  boss.elbow = { at: boss.time, direction: Math.sign(boss.x - player.x) || 1, duration: ELBOW_TIME,
+    pending: true, targetX: boss.x, targetZ: boss.z, playerX: player.x };
   return 'elbow';
 }
 
@@ -3022,7 +3046,8 @@ function patrol(boss, dt, player) {
 }
 
 function advanceWeakFlight(boss, dt, player, forwardSpeed) {
-  if (boss.age >= boss.duration) {
+  const television = boss.kind === 'television';
+  if (boss.age >= boss.duration && !(television && boss.elbow?.pending)) {
     if (boss.elbow) boss.elbow.pending = false;
     phase(boss, 'breakaway', 0.46);
     return 'breakaway';
@@ -3035,7 +3060,7 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
     Math.max(1.25, (boss.z - FORMATION_Z) * 5));
   boss.z = Math.max(FORMATION_Z, boss.z - closingSpeed * dt);
 
-  const contact = boss.z < 2.05 && Math.abs(player.x - boss.x) < 1.14 && Math.abs(player.y ?? 0) < 0.77;
+  const contact = !television && boss.z < 2.05 && Math.abs(player.x - boss.x) < 1.14 && Math.abs(player.y ?? 0) < 0.77;
   const newContact = contact && !boss.bodyContact;
   boss.bodyContact = contact;
   if (newContact) {
@@ -3049,6 +3074,7 @@ function advanceWeakFlight(boss, dt, player, forwardSpeed) {
   swing.targetZ = boss.z;
   if (boss.time - swing.at < ELBOW_IMPACT_TIME) return null;
   swing.pending = false;
+  if (television) return hitBoss(boss);
   const stillBeside = isAlongside(boss, player) && swing.direction === Math.sign(boss.x - player.x);
   return stillBeside ? hitBoss(boss) : 'elbowMiss';
 }
@@ -3074,6 +3100,9 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
   boss.time += dt;
   boss.age += dt;
   if (boss.kind === 'insect') return advanceInsect(boss, dt, player, previousX, phase);
+  if (boss.kind === 'television' && boss.tvBursts.length && boss.time - boss.hitAt >= TV_SHATTER_TIME) {
+    boss.tvBursts.length = 0;
+  }
   const elapsed = boss.age >= boss.duration;
   const easing = easeInOutCubic(clamp(boss.age / boss.duration, 0, 1));
   if (boss.kind === 'birdKing' && (boss.phase === 'kingWindup' || boss.phase === 'kingAttack')) {
@@ -3089,6 +3118,14 @@ function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
 
   if (boss.phase.startsWith('tv')) {
     return advanceTelevision(boss, dt, player, previousX, forwardSpeed ?? 30, phase, finishAssault);
+  }
+
+  if (boss.kind === 'television' && boss.phase === 'vulnerable') {
+    const event = advanceWeakFlight(boss, dt, player, forwardSpeed ?? 30);
+    if (event === 'bossHit') return event;
+    const part = advanceTelevisionParts(boss, dt, player, previousX, forwardSpeed ?? 30);
+    boss.tvPreviousY = player.y ?? 0;
+    return event ?? part;
   }
 
   const televisionPart = boss.kind === 'television' && boss.phase !== 'victory'
@@ -3194,52 +3231,56 @@ function bossPrompt(boss, player) {
   if (boss.special) {
     const special = boss.special, info = SPECIALS[special.key];
     const hint = special.height === 'high' ? '保持低空' : special.height === 'low' ? '准备飞跃' : info.hint;
-    return { text: info.name + ' ' + (special.beat + 1) + '/' + info.beats + ' · ' + hint };
+    return { text: info.name + ' ' + (special.beat + 1) + '/' + info.beats + '，' + hint };
   }
   if (kind === 'carrier') {
     if (boss.missile) return { text: '导弹飞向运输机' };
     if (state === 'carrierWeak') {
       const charge = clamp(boss.age / boss.duration, 0, 1);
-      if (carrierCanLaunch(boss)) return { text: '运输机虚弱 · 现在开火', action: '发射导弹', key: 'F', charge };
-      return { text: '运输机虚弱 · 还差 ' + (3 - boss.parts) + ' 个零件', charge };
+      if (carrierCanLaunch(boss)) return { text: '运输机虚弱，现在开火', action: '发射导弹', key: 'F', charge };
+      return { text: '运输机虚弱，还差 ' + (3 - boss.parts) + ' 个零件', charge };
     }
-    if (state === 'carrierRecovery') return { text: '运输机受创 · 正在恢复' };
+    if (state === 'carrierRecovery') return { text: '运输机受创，正在恢复' };
     const strike = boss.carrierStrike;
-    const text = strike ? (strike.firing ? '甲板炮正在扫射' : '甲板炮锁定 · 离开紫色航道') :
-      boss.parts >= 3 ? '零件已集齐 · 等待运输机虚弱' :
+    const text = strike ? (strike.firing ? '甲板炮正在扫射' : '甲板炮锁定，离开紫色航道') :
+      boss.parts >= 3 ? '零件已集齐，等待运输机虚弱' :
       '青框亮起时，从相邻航道横移肘击侦察机';
     return { text };
   }
   if (state === 'vulnerable') {
     const charge = clamp(boss.age / boss.duration, 0, 1);
-    if (bossCanMelee(boss, player)) return { text: '已并飞 · 可以肘击', action: '肘击', key: 'F', charge };
-    if (boss.elbow?.pending) return { text: '肘击中 · 保持并飞', charge };
+    if (kind === 'television') {
+      if (bossCanMelee(boss, player)) return { text: '可以肘击', action: '肘击', key: 'F', charge };
+      return { text: boss.elbow?.pending ? '肘击中' : '靠近电视机', charge };
+    }
+    if (bossCanMelee(boss, player)) return { text: '已并飞，可以肘击', action: '肘击', key: 'F', charge };
+    if (boss.elbow?.pending) return { text: '肘击中，保持并飞', charge };
     if (boss.duration - boss.age <= ELBOW_REQUIRED_TIME) return { text: '充能完成，即将拉开距离', charge };
     if (boss.z <= ELBOW_Z && Math.abs(player.y ?? 0) > 0.44) return { text: '回到巡航高度后再肘击', charge };
     const text = boss.z > ELBOW_Z
-      ? kind === 'laser' ? '充能减速 · 从侧面追近' : '力竭减速 · 从侧面追近'
+      ? kind === 'laser' ? '充能减速，从侧面追近' : '力竭减速，从侧面追近'
       : '贴近左侧或右侧的相邻航道';
     return { text, charge };
   }
   if (state === 'warning' || state === 'attack') {
-    if (kind === 'laser') return { text: '激光 ' + (boss.salvo + 1) + ' / ' + LASER_PULSES + ' · 离开粉红航道' };
-    return { text: '第一发 · 追踪导弹正在锁定' };
+    if (kind === 'laser') return { text: '激光 ' + (boss.salvo + 1) + ' / ' + LASER_PULSES + '，离开粉红航道' };
+    return { text: '第一发，追踪导弹正在锁定' };
   }
   if (state === 'inbound') {
     const ready = bossCanParry(boss);
-    return { text: boss.time < boss.earlyUntil ? '稍早了，等蓝光' : ready ? (boss.duration - boss.age <= PERFECT_PARRY_WINDOW ? '金环 · 完美弹反！' : '蓝环 · 可以弹反') : '等锁定框变蓝',
+    return { text: boss.time < boss.earlyUntil ? '稍早了，等蓝光' : ready ? (boss.duration - boss.age <= PERFECT_PARRY_WINDOW ? '金环，完美弹反！' : '蓝环，可以弹反') : '等锁定框变蓝',
       action: '弹反', key: 'S', ready };
   }
-  if (state === 'reflecting') return { text: (boss.perfectParry ? '完美弹反 · 双倍回击' : '弹反成功') + ' · 准备变道' };
+  if (state === 'reflecting') return { text: (boss.perfectParry ? '完美弹反，双倍回击' : '弹反成功') + '，准备变道' };
   if (state === 'dodgeWarning' && boss.salvo === 1 && boss.reflectedHit) {
-    return { text: '弹反已命中 · 躲避后续攻势' };
+    return { text: '弹反已命中，躲避后续攻势' };
   }
   if (state === 'dodgeWarning' || state === 'dodge') {
     const index = boss.salvo + 1;
     const locked = boss.missile?.locked;
-    return { text: '第 ' + index + ' 发 · ' + (locked ? '红色准星已锁定 · 变道或飞跃' : '红色导弹追踪中，等准星锁定') };
+    return { text: '第 ' + index + ' 发，' + (locked ? '红色准星已锁定，变道或飞跃' : '红色导弹追踪中，等准星锁定') };
   }
-  if (state === 'salvoEnd') return { text: boss.reflectedHit ? '武装机过热 · 回击命中' : '武装机过热 · 等待下一次弹反机会' };
+  if (state === 'salvoEnd') return { text: boss.reflectedHit ? '武装机过热，回击命中' : '武装机过热，等待下一次弹反机会' };
   return { text: '对方正在拉开距离' };
 }
 return { BOSSES, ELBOW_IMPACT_TIME, PARRY_WINDOW, PERFECT_PARRY_WINDOW, LASER_PULSES, LASER_FLASH_TIME, laserCadence, chooseLaserLanes, SCOUT_SPEED, loadBossCheckpoints, saveBossCheckpoints, createBoss, laneAt, bossCanParry, bossCanElbowScout, bossCanMelee, carrierCanLaunch, bossAction, bossParry, bossScoutElbow, bossCrushInsect, bossInsectParry, bossInsectStrike, advanceBoss, bossPrompt };
@@ -3795,7 +3836,6 @@ function getGameDom() {
     shieldTime: document.getElementById('shieldTime'),
     boostTime: document.getElementById('boostTime'),
     difficultyOptions: document.getElementById('difficultyOptions'),
-    difficultyHint: document.getElementById('difficultyHint'),
     difficultySummary: document.getElementById('difficultySummary'),
     muteBtn: document.getElementById('muteBtn'),
     defenseBtn: document.getElementById('defenseBtn'),
@@ -3841,11 +3881,9 @@ function getGameDom() {
     mapZoomIn: document.getElementById('mapZoomIn'),
     mapZoomFit: document.getElementById('mapZoomFit'),
     levelMapProgress: document.getElementById('levelMapProgress'),
-    levelBriefCoords: document.getElementById('levelBriefCoords'),
     levelBriefStars: document.getElementById('levelBriefStars'),
     levelBriefTitle: document.getElementById('levelBriefTitle'),
     levelBriefTip: document.getElementById('levelBriefTip'),
-    levelBriefCoins: document.getElementById('levelBriefCoins'),
     startBtn: document.getElementById('startBtn'),
     levelStartBtn: document.getElementById('levelStartBtn'),
     levelStartTitle: document.getElementById('levelStartTitle'),
@@ -3857,8 +3895,13 @@ function getGameDom() {
     gameoverScreen: document.getElementById('gameoverScreen'),
     restartBtn: document.getElementById('restartBtn'),
     restartTitle: document.getElementById('restartTitle'),
+    restartKey: document.getElementById('restartKey'),
     backToStart: document.getElementById('backToStart'),
     nextLevel: document.getElementById('nextLevel'),
+    encounterGuide: document.getElementById('encounterGuide'),
+    encounterTitle: document.getElementById('encounterTitle'),
+    encounterArt: document.getElementById('encounterArt'),
+    encounterText: document.getElementById('encounterText'),
     resultTitle: document.getElementById('resultTitle'),
     resultStars: document.getElementById('resultStars'),
     resultExtraLabel: document.getElementById('resultExtraLabel'),
@@ -5131,7 +5174,7 @@ function createHud(game, dom) {
     dom.hpSeg0.classList.toggle('damaged', game.hp === 1);
     dom.hpSeg1.classList.toggle('damaged', game.hp === 0);
     const status = game.hp >= 2 ? '所有系统正常' : game.hp === 0 ? '机体失效' :
-      game.repairTimer > 0 ? '机尾冒烟 · 正在自动维修' : '机体受损';
+      game.repairTimer > 0 ? '机尾冒烟，正在自动维修' : '机体受损';
     setText(dom.healthStatus, status);
     dom.healthStatus.classList.toggle('warn', status === '机体受损' || status === '机体失效');
     if (game.hp > 0 && game.hp < MAX_HP && game.repairTimer > 0 && game.state === STATE.PLAYING) {
@@ -5216,9 +5259,6 @@ function createHud(game, dom) {
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     const cfg = DIFFICULTIES[game.difficultyKey];
-    if (dom.difficultyHint) {
-      dom.difficultyHint.textContent = cfg.name + ' · ' + cfg.tag;
-    }
     if (dom.difficultySummary) dom.difficultySummary.textContent = cfg.summary;
     if (dom.difficultyBadge) dom.difficultyBadge.textContent = cfg.name;
   }
@@ -6516,6 +6556,7 @@ return { createFlightHelicopter };
 modules["television-art.js"] = (() => {
 const { LANE_CENTERS } = modules["config.js"];
 const { TAU, clamp } = modules["math.js"];
+const { TV_SHATTER_TIME } = modules["television.js"];
 
 const ink = '#252035';
 const metal = '#93949b';
@@ -6664,6 +6705,65 @@ function drawTelevisionObjects(ctx, boss, project) {
     }
     ctx.restore();
   }
+  const age = boss.time - boss.hitAt;
+  if (age < TV_SHATTER_TIME) {
+    for (const burst of boss.tvBursts) drawPartBurst(ctx, project, burst, age);
+  }
+}
+
+function drawPartBurst(ctx, project, burst, age) {
+  const point = project(LANE_CENTERS[burst.lane], burst.gear ? 0.62 : 0.73, burst.z - age * 4);
+  const scale = point.s * (burst.gear ? 1 : 0.72);
+  const life = age / TV_SHATTER_TIME;
+  const scatter = 0.48 + (1 - (1 - life) ** 2) * 2.45;
+  ctx.save();
+  ctx.translate(point.x, point.y);
+  ctx.scale(scale, scale);
+  if (life < 0.37) {
+    const flash = 1 - life / 0.37;
+    ctx.globalAlpha = flash;
+    ctx.strokeStyle = '#ffc477';
+    ctx.lineWidth = 0.08;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.52 + life * 4, 0, TAU);
+    ctx.stroke();
+    ctx.save();
+    ctx.rotate(burst.seed * TAU);
+    ctx.scale(flash, flash);
+    ctx.fillStyle = '#fff1c5';
+    ctx.beginPath();
+    ctx.moveTo(0, -0.66);
+    ctx.lineTo(0.12, -0.12);
+    ctx.lineTo(0.58, 0);
+    ctx.lineTo(0.12, 0.11);
+    ctx.lineTo(0, 0.55);
+    ctx.lineTo(-0.13, 0.1);
+    ctx.lineTo(-0.58, 0);
+    ctx.lineTo(-0.11, -0.12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1 - life ** 1.5;
+  const count = burst.gear ? 12 : 9;
+  for (let index = 0; index < count; index++) {
+    const angle = index * TAU / count + burst.seed * TAU + (index % 3) * 0.14;
+    const offset = scatter * (0.68 + (index % 4) * 0.21);
+    const x = Math.cos(angle) * offset;
+    const y = Math.sin(angle) * offset * 0.79 + life ** 2 * 0.88;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle + life * (index % 2 ? -4 : 5));
+    if (index % 3 === 0) {
+      rect(ctx, -0.15, -0.19, 0.31, 0.36, ink);
+      rect(ctx, -0.12, -0.15, 0.24, 0.18, burst.gear ? metal : '#bd8d72');
+      rect(ctx, -0.11, -0.14, 0.2, 0.06, highlight);
+    } else {
+      rect(ctx, -0.12, -0.06, 0.24, 0.11, index % 2 ? '#fdd086' : '#ff9966');
+    }
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 function drawTelevisionStun(ctx, boss, player, W) {
@@ -8121,8 +8221,9 @@ function makeAircraft(kind) {
 const aircraft = Object.fromEntries(['laser', 'missile', 'carrier', 'scout']
   .map(kind => [kind, makeAircraft(kind)]));
 
-function meleeWingPoint(kind, x, z, direction) {
+function meleeWingPoint(kind, x, z, direction, playerX = x - direction * 2.5) {
   if (kind === 'birdKing') return [x - direction * 2, 0.84, z - 0.14];
+  if (kind === 'television') return [x - direction * Math.min(1.9, Math.abs(x - playerX) * 0.68), 1.02, z - 0.5];
   return [x - direction * 1.93, 0.94, z - 0.87];
 }
 
@@ -8359,7 +8460,7 @@ function createBossScene(game, ctx, camera) {
 
   function drawMeleeCue(boss, point) {
     const direction = Math.sign(boss.x - game.player.x);
-    const edge = project(...meleeWingPoint(boss.kind, boss.x, boss.z, direction));
+    const edge = project(...meleeWingPoint(boss.kind, boss.x, boss.z, direction, game.player.x));
     const x = clamp(edge.x, 24, game.W - 24);
     const y = Math.max(104, point.y - clamp(point.s * 0.84, 32, 61));
     ctx.strokeStyle = '#fcdf97';
@@ -8527,8 +8628,8 @@ function createBossScene(game, ctx, camera) {
     }
     const hit = 1 - (boss.time - boss.hitAt) / 0.42;
     if (hit > 0) {
-      const { x, z, side: strikeSide } = boss.hitPosition;
-      const origin = strikeSide ? meleeWingPoint(boss.kind, x, z, strikeSide) : [x, 1.05, z];
+      const { x, z, side: strikeSide, playerX } = boss.hitPosition;
+      const origin = strikeSide ? meleeWingPoint(boss.kind, x, z, strikeSide, playerX) : [x, 1.05, z];
       const impact = project(origin[0], origin[1], origin[2] - (1 - hit) * 2.1);
       ctx.globalAlpha = hit;
       for (let i = 0; i < 8; i++) {
@@ -10232,7 +10333,7 @@ function createScene(game, ctx, camera) {
     if (swing) {
       let target;
       if (swing.targetX !== undefined && game.boss.time - swing.at < swing.duration) {
-        const wing = project(...meleeWingPoint(game.boss.kind, swing.targetX, swing.targetZ, swing.direction));
+        const wing = project(...meleeWingPoint(game.boss.kind, swing.targetX, swing.targetZ, swing.direction, swing.playerX));
         const dx = wing.x - p.x, dy = wing.y - p.y - bob;
         const cosine = Math.cos(tilt), sine = Math.sin(tilt);
         target = [(dx * cosine + dy * sine) / scaleUp, (dy * cosine - dx * sine) / scaleUp];
@@ -11043,7 +11144,7 @@ function createWardrobe(game, dom, repaint) {
       button.setAttribute('aria-pressed', String(button.dataset.livery === game.liveryKey));
     }
     const title = HELICOPTER_LIVERIES[game.liveryKey].title;
-    dom.wardrobeCurrent.textContent = '当前涂装 · ' + title;
+    dom.wardrobeCurrent.textContent = '当前涂装 / ' + title;
   }
 
   function open() {
@@ -11095,7 +11196,7 @@ const DIRECTIONS = {
 
 function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+  const { beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   const entered = [];
   let previousLevel;
@@ -11130,6 +11231,12 @@ function bindInput(game, canvas, dom, audio, controls) {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (dom.encounterGuide.open) return;
+    if (game.state === STATE.OVER && e.code === 'Space') {
+      e.preventDefault();
+      if (!e.repeat) (dom.nextLevel.hidden ? restartResult : advanceToNextLevel)();
+      return;
+    }
     if (game.state === STATE.PLAYING && game.boss?.phase === 'tvStun') {
       e.preventDefault();
       if (!e.repeat) consumeStunInput();
@@ -11171,9 +11278,8 @@ function bindInput(game, canvas, dom, audio, controls) {
     }
 
     if (game.state === STATE.OVER) {
-      if (code === 'Space' || code === 'KeyR' || code === 'Enter') {
-        beginRun();
-      }
+      if (code === 'KeyR') restartResult();
+      else if (code === 'Enter' || code === 'NumpadEnter') (dom.nextLevel.hidden ? restartResult : advanceToNextLevel)();
       return;
     }
 
@@ -11245,7 +11351,7 @@ function bindInput(game, canvas, dom, audio, controls) {
   });
   dom.resumeBtn.addEventListener('click', () => { sound.init(); resumeGame(); });
   dom.menuFromPause.addEventListener('click', returnToMenu);
-  dom.restartBtn.addEventListener('click', () => { sound.init(); beginRun(); });
+  dom.restartBtn.addEventListener('click', restartResult);
   dom.restartFromPause.addEventListener('click', () => { sound.init(); beginRun(); });
   dom.difficultyOptions.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-difficulty]');
@@ -11254,10 +11360,7 @@ function bindInput(game, canvas, dom, audio, controls) {
     setDifficulty(btn.dataset.difficulty);
   });
   dom.backToStart.addEventListener('click', returnToMenu);
-  dom.nextLevel.addEventListener('click', () => {
-    selectLevel(game.level.number + 1);
-    returnToMenu();
-  });
+  dom.nextLevel.addEventListener('click', advanceToNextLevel);
   dom.levelMode.addEventListener('click', () => setMode('levels'));
   dom.endlessMode.addEventListener('click', () => setMode('endless'));
   dom.wardrobeMode.addEventListener('click', () => setMode('wardrobe'));
@@ -11291,6 +11394,260 @@ function bindInput(game, canvas, dom, audio, controls) {
 return { bindInput };
 })();
 
+modules["encounter-guides.js"] = (() => {
+const { ROW_GAP, STATE } = modules["config.js"];
+const { createFlightHelicopter } = modules["helicopter.js"];
+const { chargeCountdown } = modules["lightning.js"];
+const { TAU } = modules["math.js"];
+
+const STORAGE_KEY = 'skyRunnerEncounterGuides';
+const LESSONS = {
+  tall: {
+    title: '前方有高云',
+    text: '优先变道。若要从上方通过，接近时按空格或点「飞跃」，让机身越过整格高云。',
+    image: '直升机沿弧线升高，越过高云后再下降。'
+  },
+  bird: {
+    title: '海鸟飞入航线',
+    text: '飞机害怕海鸟，海鸟也害怕飞机...朝着它的方向飞，它会自己躲开的',
+    image: '直升机向前飞，海鸟从直升机前方斜飞到相邻航道。'
+  },
+  lightning: {
+    title: '雷电即将落下',
+    text: '等闪电倒计时接近 1 秒，再按 S 或点「雷电防御」。防御场只维持片刻。',
+    image: '蓝色防御场包住直升机，落雷打在防御场外。'
+  },
+  laser: {
+    title: '棱镜巡猎机',
+    text: '激光蓄力时离开变红的航道。每轮射击结束后，从左侧或右侧追至并飞，再按 F 或点「肘击」。',
+    image: '直升机避开红色激光航道，随后从侧面靠近巡猎机。'
+  }
+};
+
+function path(ctx, points, close = false) {
+  ctx.beginPath();
+  for (const [index, [x, y]] of points.entries()) {
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  if (close) ctx.closePath();
+}
+
+function fill(ctx, points, color) {
+  path(ctx, points, true);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function line(ctx, points, color, width = 2) {
+  path(ctx, points);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+function arrow(ctx, x, y, angle, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  fill(ctx, [[0, 0], [-15, -7], [-11, 0], [-15, 7]], color);
+  ctx.restore();
+}
+
+function movingPath(ctx, coords, end, color = '#b6ffea') {
+  ctx.save();
+  ctx.setLineDash([7, 7]);
+  line(ctx, coords, color, 3);
+  ctx.restore();
+  arrow(ctx, ...end, color);
+}
+
+function cloud(ctx) {
+  const gradient = ctx.createLinearGradient(0, 95, 0, 211);
+  gradient.addColorStop(0, '#fcffff');
+  gradient.addColorStop(.56, '#cde8ff');
+  gradient.addColorStop(1, '#6799ca');
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.moveTo(276, 206);
+  ctx.bezierCurveTo(233, 204, 227, 169, 269, 155);
+  ctx.bezierCurveTo(260, 119, 290, 97, 320, 110);
+  ctx.bezierCurveTo(347, 104, 374, 125, 370, 154);
+  ctx.bezierCurveTo(410, 156, 424, 195, 381, 206);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#f5fbff8e';
+  ctx.beginPath();
+  ctx.ellipse(317, 133, 29, 17, -.31, 0, TAU);
+  ctx.fill();
+}
+
+function seabird(ctx, x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(.18);
+  fill(ctx, [[-8, 2], [-28, -17], [-56, -22], [-32, -27], [-12, -24], [0, -10], [15, -23],
+    [42, -28], [62, -24], [38, -18], [12, 4], [5, 14], [-8, 13]], '#e7f5fa');
+  fill(ctx, [[-55, -22], [-33, -27], [-22, -25], [-34, -21]], '#28374c');
+  fill(ctx, [[42, -28], [62, -24], [39, -18], [35, -22]], '#28374c');
+  fill(ctx, [[-5, 3], [3, -1], [12, 4], [3, 18]], '#f4ba63');
+  ctx.restore();
+}
+
+function fighter(ctx, x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  fill(ctx, [[-13, -23], [-53, -12], [-64, 16], [-15, 7], [0, 24], [15, 7], [64, 16], [53, -12],
+    [13, -23], [0, -30]], '#ad4972');
+  fill(ctx, [[-13, -23], [0, -30], [13, -23], [10, 15], [0, 28], [-10, 15]], '#363e64');
+  fill(ctx, [[-5, -10], [5, -10], [7, 5], [0, 13], [-7, 5]], '#f0b7cd');
+  line(ctx, [[-57, 10], [-28, 4], [-17, 4]], '#ff9eb6', 3);
+  line(ctx, [[57, 10], [28, 4], [17, 4]], '#ff9eb6', 3);
+  ctx.restore();
+}
+
+function drawLesson(ctx, drawHelicopter, kind) {
+  const backdrop = ctx.createLinearGradient(0, 0, 0, 250);
+  backdrop.addColorStop(0, kind === 'lightning' ? '#2c224d' : '#193453');
+  backdrop.addColorStop(1, kind === 'lightning' ? '#594868' : '#3b7397');
+  ctx.fillStyle = backdrop;
+  ctx.fillRect(0, 0, 640, 250);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  function helicopter(x, y, angle = 0, alpha = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(.84, .84);
+    ctx.globalAlpha = alpha;
+    drawHelicopter(.55, false);
+    ctx.restore();
+  }
+
+  if (kind === 'tall') {
+    line(ctx, [[56, 208], [584, 208]], '#b4e8fa60');
+    cloud(ctx);
+    ctx.beginPath();
+    ctx.moveTo(127, 166);
+    ctx.bezierCurveTo(228, 159, 234, 45, 321, 59);
+    ctx.bezierCurveTo(407, 47, 422, 151, 515, 169);
+    ctx.setLineDash([7, 7]);
+    ctx.strokeStyle = '#a8f9e0';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    arrow(ctx, 521, 171, .17, '#a8f9e0');
+    helicopter(129, 167, 1.45, .46);
+    helicopter(326, 59, 1.43);
+    return;
+  }
+
+  if (kind === 'bird') {
+    for (const x of [112, 216, 320, 424, 528]) line(ctx, [[x, 29], [x, 228]], '#b4e8fa50');
+    ctx.fillStyle = '#ff506744';
+    ctx.fillRect(324, 52, 96, 69);
+    ctx.save();
+    ctx.setLineDash([7, 6]);
+    ctx.strokeStyle = '#ff92a6';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(324, 52, 96, 69);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = .36;
+    seabird(ctx, 263, 133);
+    ctx.restore();
+    movingPath(ctx, [[273, 133], [373, 93]], [373, 93, -.38], '#ff9aaf');
+    seabird(ctx, 379, 84);
+    movingPath(ctx, [[264, 185], [264, 77]], [264, 74, -Math.PI / 2]);
+    helicopter(264, 182);
+    return;
+  }
+
+  if (kind === 'lightning') {
+    const field = ctx.createRadialGradient(320, 164, 10, 320, 164, 89);
+    field.addColorStop(0, '#55c8f043');
+    field.addColorStop(.8, '#55c8f038');
+    field.addColorStop(1, '#67dfff80');
+    ctx.beginPath();
+    ctx.ellipse(320, 161, 87, 67, 0, 0, TAU);
+    ctx.fillStyle = field;
+    ctx.fill();
+    ctx.strokeStyle = '#99faff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    line(ctx, [[420, 24], [365, 56], [381, 68], [344, 97]], '#c4b4ff', 10);
+    line(ctx, [[420, 24], [365, 56], [381, 68], [344, 97]], '#fcf8ff', 3);
+    line(ctx, [[371, 54], [351, 52], [334, 66]], '#c4b4ff', 2);
+    helicopter(320, 165);
+    return;
+  }
+
+  line(ctx, [[321, 30], [321, 220]], '#b4e8fa66');
+  for (const x of [64, 126, 188, 250]) line(ctx, [[x, 77], [x, 220]], '#b4e8fa44');
+  ctx.fillStyle = '#ff4b685f';
+  ctx.fillRect(128, 77, 58, 139);
+  line(ctx, [[157, 77], [157, 200]], '#ff90a8', 4);
+  fighter(ctx, 157, 49);
+  movingPath(ctx, [[158, 174], [91, 174]], [88, 174, Math.PI]);
+  helicopter(88, 174);
+  fighter(ctx, 487, 134);
+  movingPath(ctx, [[397, 202], [397, 136]], [397, 132, -Math.PI / 2]);
+  helicopter(397, 135);
+  line(ctx, [[427, 136], [451, 136]], '#ffdd9b', 3);
+  arrow(ctx, 458, 136, 0, '#ffdd9b');
+}
+
+function createEncounterGuides(game, dom, sound) {
+  const { encounterGuide: dialog, encounterTitle: title, encounterText: text, encounterArt: art } = dom;
+  const ctx = art.getContext('2d');
+  const seen = new Set();
+  let drawHelicopter;
+  let active = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    if (Array.isArray(saved)) {
+      for (const kind of saved) if (Object.hasOwn(LESSONS, kind)) seen.add(kind);
+    }
+  } catch (_) {}
+
+  function show(kind) {
+    if (active || seen.has(kind)) return;
+    const lesson = LESSONS[kind];
+    active = kind;
+    title.textContent = lesson.title;
+    text.textContent = lesson.text;
+    art.setAttribute('aria-label', lesson.image);
+    drawHelicopter ??= createFlightHelicopter(game, ctx);
+    drawLesson(ctx, drawHelicopter, kind);
+    dialog.showModal();
+    sound.pauseMusic();
+  }
+
+  dialog.addEventListener('close', () => {
+    if (!active) return;
+    seen.add(active);
+    active = null;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...seen])); } catch (_) {}
+    if (game.state === STATE.PLAYING && !document.hidden) sound.playMusic();
+  });
+
+  function checkFlight() {
+    if (!seen.has('lightning') && chargeCountdown(game.weather.charge, game.runSeconds)) show('lightning');
+    else if (!seen.has('bird') && game.birdWarnings.length) show('bird');
+    else if (!seen.has('tall')) {
+      const lookahead = Math.max(ROW_GAP * 5, game.speed * 1.35);
+      const approaching = game.rows.some(row => row.wz > game.distance && row.wz <= game.distance + lookahead &&
+        row.cells.some(cell => cell?.type === 'tall' && !cell.shattered));
+      if (approaching) show('tall');
+    }
+  }
+
+  return { show, checkFlight };
+}
+return { createEncounterGuides };
+})();
+
 modules["game.js"] = (() => {
 const { televisionTap } = modules["television.js"];
 const { narrowInsectArena } = modules["insect-boss.js"];
@@ -11304,7 +11661,7 @@ const { activateField, resolveCharge } = modules["lightning.js"];
 const { createWeather, warningPulse } = modules["weather.js"];
 const { getLevel, flightSpeed, levelDistance, levelStars, loadLevelStars, saveLevelStars } = modules["levels.js"];
 const { coinPickupFraction } = modules["coins.js"];
-const { LEVEL_ROUTE, createLevelMap } = modules["level-map.js"];
+const { createLevelMap } = modules["level-map.js"];
 const { createSession } = modules["session.js"];
 const { getGameDom } = modules["dom.js"];
 const { createAudio } = modules["audio.js"];
@@ -11317,6 +11674,7 @@ const { createHomeScene, getShowcaseLayout } = modules["home-scene.js"];
 const { createWardrobe } = modules["wardrobe.js"];
 const { bindShowcaseDrag, createShowcaseOrbit } = modules["showcase-orbit.js"];
 const { bindInput } = modules["input.js"];
+const { createEncounterGuides } = modules["encounter-guides.js"];
 const { BOSSES, createBoss, advanceBoss, bossAction, bossParry, bossScoutElbow,
   bossCrushInsect, bossInsectParry, bossInsectStrike, loadBossCheckpoints, saveBossCheckpoints } = modules["bosses.js"];
 
@@ -11327,6 +11685,7 @@ const dom = getGameDom();
 const levelMap = createLevelMap(dom);
 const audio = createAudio(dom);
 const { sound, updateMuteButton } = audio;
+const guides = createEncounterGuides(game, dom, sound);
 const camera = createCamera(game, canvas, ctx);
 const { getPlayerScreen, laneCenter, project } = camera;
 const {
@@ -11379,6 +11738,7 @@ function layoutShowcaseGrip() {
 }
 
 function resetWorld(skipCourse = false) {
+  game.levelCleared = false;
   buildBackground();
   game.distance = 0;
   game.prevDistance = 0;
@@ -11528,7 +11888,8 @@ function tryDefense() {
 }
 
 function tryBossAction(fromKeyboard = false) {
-  if (game.state !== STATE.PLAYING || !game.boss || dom.bossAction.hidden) return;
+  if (game.state !== STATE.PLAYING || !game.boss ||
+      (dom.bossAction.hidden && game.boss.kind !== 'television')) return;
   const result = bossAction(game.boss, game.player);
   if (!result) return;
   if (result === 'launch') sound.defense();
@@ -11595,29 +11956,25 @@ function exitGame() {
 
 function renderLevelMenu() {
   const number = game.selectedLevel;
-  const level = getLevel(number);
   levelMap.update(number, game.levelProgress);
   const briefing = {
     1: ['低云', '用 ← / → 变道，或按 ↑ / 空格飞越低云。'],
-    2: ['高云', '优先变道。也可提前飞跃，让直升机在越过整格时保持高位。'],
-    3: ['海鸟', '海鸟从斜上方飞入。接近两格时，避开红色虚线框标出的航道。'],
-    4: ['连续避障', '提前看前方两行，留出变道或飞跃的空间。'],
-    5: ['雷电天气', '天空变紫后留意红色闪电提示。它快速闪烁时按 S / ↓ 开启防御。'],
-    18: ['高云警戒', '看到高云时尽早变道，或保持高度飞越整格。撞上高云会损失一格耐久。']
+    2: ['高云'],
+    3: ['海鸟'],
+    4: ['连续避障'],
+    18: ['高云警戒']
   };
-  const [topic, tip] = briefing[number] ?? ['云海巡航', '留意高云、海鸟与雷电预警，沿途收集金币。'];
+  const [topic, tip] = briefing[number] ?? ['云海巡航'];
   const boss = BOSSES[number];
   const checkpoint = game.bossCheckpoints[number] !== undefined;
-  dom.levelBriefTitle.textContent = '第 ' + number + ' 关 · ' + (boss?.name ?? topic);
-  dom.levelBriefTip.textContent = boss
-    ? (checkpoint ? '终点存档已保存。' : '飞行满 60 秒后进入 Boss 战。' + (number === 5 ? tip : '')) + boss.guide
-    : tip;
+  dom.levelBriefTitle.textContent = '第 ' + number + ' 关  ' + (boss?.name ?? topic);
+  dom.levelBriefTip.textContent = boss && !checkpoint ? '飞行满 60 秒后进入 Boss 战。' : tip ?? '';
+  dom.levelBriefTip.hidden = !dom.levelBriefTip.textContent;
   dom.levelStartTitle.textContent = checkpoint ? '继续 Boss 战' : '起飞';
   dom.replayRoute.hidden = !checkpoint;
-  dom.levelBriefCoins.textContent = '60 秒 · 大金币 ' + level.bigCoins + ' · 小金币 ' + (level.coins - level.bigCoins * 5);
-  dom.levelBriefCoords.textContent = LEVEL_ROUTE[number - 1].map(value => value.toFixed(7)).join(', ');
   const stars = game.levelProgress[number - 1];
-  dom.levelBriefStars.textContent = stars ? '★'.repeat(stars) + ' · ' + stars + ' 星' : '尚未通关';
+  dom.levelBriefStars.textContent = stars ? '★'.repeat(stars) : '尚未通关';
+  dom.levelBriefStars.setAttribute('aria-label', stars ? stars + ' 星' : '尚未通关');
   dom.levelMapProgress.textContent = '已通关 ' + game.levelProgress.filter(Boolean).length + ' / ' + LEVEL_COUNT;
 }
 
@@ -11646,6 +12003,16 @@ function returnToMenu() {
 
 function startDeveloperBoss() {
   beginRun(false, true);
+}
+
+function restartResult() {
+  beginRun(game.levelCleared);
+}
+
+function advanceToNextLevel() {
+  if (!game.levelCleared || game.level.number >= LEVEL_COUNT) return;
+  selectLevel(game.level.number + 1);
+  beginRun(true);
 }
 
 function beginRun(replayRoute = false, practice = false) {
@@ -11709,6 +12076,7 @@ function enterBoss() {
   document.body.classList.add('is-playing');
   updateLightningHud();
   updateHud();
+  if (game.boss.kind === 'laser') guides.show('laser');
 }
 
 function pauseGame() {
@@ -11742,7 +12110,7 @@ function finishGameOver(cleared = false) {
   sound.stopCrashEffect();
   game.runScore = Math.floor(game.distance * 0.72);
   const level = game.level;
-  const earnedStars = cleared && !game.bossPractice;
+  const earnedStars = game.levelCleared = Boolean(level && cleared && !game.bossPractice);
   const stars = earnedStars ? levelStars(game.coinsCollected, level.coins) : 0;
   if (earnedStars) {
     game.levelProgress[level.number - 1] = Math.max(game.levelProgress[level.number - 1], stars);
@@ -11753,18 +12121,17 @@ function finishGameOver(cleared = false) {
     saveBest(game.bestDistance);
   }
   const boss = game.boss;
-  dom.resultTitle.textContent = cleared ? (boss ? 'Boss 已击败' : '关卡通过') :
+  dom.resultTitle.textContent = cleared ? (game.bossPractice ? '练习完成' : boss ? 'Boss 已击败' : '关卡通过') :
     boss ? 'Boss 挑战失败' : level ? '关卡未通过' : '航程结束';
   dom.resultStars.classList.toggle('hidden', !earnedStars);
-  dom.resultStars.textContent = earnedStars ? '★'.repeat(stars) + '  ' + stars + ' 星' + (stars === 4 ? ' · 全金币' : '') : '';
-  if (game.bossPractice) {
-    dom.crashReason.textContent = cleared ? boss.name + ' · 开发者练习完成' : (game.crash?.reason ?? '机体坠毁') + ' · 可直接重试 Boss 战';
-  } else {
-    dom.crashReason.textContent = cleared ? (boss ? boss.name + ' · 关卡通过' : level.name + ' · 已生存 60 秒') :
-      (game.crash?.reason ?? '机体坠毁') + (boss ? ' · 终点已存档，可直接重试' : '');
-  }
-  dom.restartTitle.textContent = boss ? (cleared ? '再战 Boss' : '重试 Boss 战') : '再次起飞';
-  dom.nextLevel.classList.toggle('hidden', !earnedStars || level.number === LEVEL_COUNT);
+  dom.resultStars.textContent = earnedStars ? '★'.repeat(stars) + (stars === 4 ? '  全金币' : '') : '';
+  dom.crashReason.textContent = cleared ? boss?.name ?? '' : game.crash?.reason ?? '机体坠毁';
+  dom.crashReason.hidden = !dom.crashReason.textContent;
+  const hasNext = earnedStars && level.number < LEVEL_COUNT;
+  dom.restartTitle.textContent = earnedStars ? '重玩本关' : boss ? (cleared ? '再战 Boss' : '重试 Boss 战') : '再次起飞';
+  dom.restartBtn.className = hasNext ? 'ghost-btn' : 'primary-btn';
+  dom.restartKey.hidden = hasNext;
+  dom.nextLevel.hidden = !hasNext;
   dom.resultExtraLabel.textContent = level ? '金币目标' : '最佳纪录';
   dom.finalDistance.innerHTML = game.runScore.toLocaleString('en-US') + '<em>m</em>';
   dom.finalCoins.textContent = level ? game.coinsCollected + ' / ' + level.coins : game.coinsCollected.toLocaleString('en-US');
@@ -11779,6 +12146,7 @@ function finishGameOver(cleared = false) {
   updateHud();
   if (cleared) sound.heal();
   else sound.gameover();
+  (hasNext ? dom.nextLevel : dom.restartBtn).focus({ preventScroll: true });
 }
 
 function damageHalf(reason, sourceCell, hitSound) {
@@ -12277,6 +12645,10 @@ function updateBossFight(dt) {
     case 'bossHit':
       game.shake = boss.hp ? 7 : 14;
       sound.hit();
+      if (boss.kind === 'television' && boss.tvBursts.length) {
+        sound.noise(0.16, 0.12, 2850, 'highpass');
+        sound.tone(580, 0.13, 'triangle', 0.06, -360);
+      }
       if (!boss.hp) {
         const point = project(boss.x, 1.1, boss.z);
         createExplosion(point.x, point.y);
@@ -12294,6 +12666,7 @@ function updateBossFight(dt) {
 }
 
 function update(dt) {
+  if (dom.encounterGuide.open) return;
   game.worldTime += dt;
   sound.rotorSpeed(game.rotorSpeed);
   game.rotorAngle = (game.rotorAngle + game.rotorSpeed * dt) % TAU;
@@ -12394,6 +12767,7 @@ function update(dt) {
     updateHud();
     game.lastHudSync = game.worldTime;
   }
+  guides.checkFlight();
 }
 
 function updateCrash(dt) {
@@ -12445,7 +12819,8 @@ function frame(now) {
       if ((animate || showcaseOrbit.angle !== lastMenuAngle) && now - lastMenuRender >= menuInterval) paintShowcase(now);
     }
   } else {
-    const active = game.state !== STATE.PAUSED && (game.state !== STATE.OVER || game.particles.length > 0);
+    const active = !dom.encounterGuide.open && game.state !== STATE.PAUSED &&
+      (game.state !== STATE.OVER || game.particles.length > 0);
     if (active) update(dt);
     if (game.state === STATE.PLAYING && game.graphicsMode === 'standard') {
       slowFlightFrames = interval > 27 ? slowFlightFrames + 1 : Math.max(0, slowFlightFrames - 1);
@@ -12481,7 +12856,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+    beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;

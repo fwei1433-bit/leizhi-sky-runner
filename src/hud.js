@@ -43,7 +43,7 @@ export function createHud(game, dom) {
     dom.hpSeg0.classList.toggle('damaged', game.hp === 1);
     dom.hpSeg1.classList.toggle('damaged', game.hp === 0);
     const status = game.hp >= 2 ? '所有系统正常' : game.hp === 0 ? '机体失效' :
-      game.repairTimer > 0 ? '机尾冒烟 · 正在自动维修' : '机体受损';
+      game.repairTimer > 0 ? '机尾冒烟，正在自动维修' : '机体受损';
     setText(dom.healthStatus, status);
     dom.healthStatus.classList.toggle('warn', status === '机体受损' || status === '机体失效');
     if (game.hp > 0 && game.hp < MAX_HP && game.repairTimer > 0 && game.state === STATE.PLAYING) {
@@ -128,9 +128,6 @@ export function createHud(game, dom) {
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     const cfg = DIFFICULTIES[game.difficultyKey];
-    if (dom.difficultyHint) {
-      dom.difficultyHint.textContent = cfg.name + ' · ' + cfg.tag;
-    }
     if (dom.difficultySummary) dom.difficultySummary.textContent = cfg.summary;
     if (dom.difficultyBadge) dom.difficultyBadge.textContent = cfg.name;
   }
