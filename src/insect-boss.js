@@ -1,4 +1,4 @@
-import { LANE_CENTERS, LANE_WIDTH } from './config.js';
+import { LANE_CENTERS, LANE_WIDTH, ROW_GAP } from './config.js';
 import { clamp, easeInOutCubic, lerp } from './math.js';
 
 const MIDDLE = [1, 2, 3];
@@ -9,12 +9,13 @@ const RED_REQUIRED = 4;
 const PARRIES_REQUIRED = 3;
 const RED_FRONT = 2.3;
 const RED_BACK = -1.35;
+const RAGE_BELOW_HP = 30;
 
 export function createInsect() {
   return {
     bugs: [], bursts: [], redKills: 0, parries: 0, tier: 0, arena: 0,
-    headLane: 2, attackLane: 2, side: 0, slashes: 0, nextWave: 0,
-    parryAt: -Infinity, strikeAt: -Infinity,
+    headLane: 2, attackLane: 2, side: 0, slashes: 0, nextWave: 0, redGap: 0, nextFastBug: 0,
+    parryAt: -Infinity, strikeAt: -Infinity, angerAt: -Infinity,
     moveFrom: 0, moveAt: 0, moveLane: 2
   };
 }
@@ -46,26 +47,35 @@ function moveHead(boss, duration) {
 
 function startSwarm(boss, phase) {
   boss.z = FAR;
-  boss.insect.nextWave = boss.time + 0.35;
+  Object.assign(boss.insect, { nextWave: boss.time, redGap: 1, nextFastBug: boss.time });
   phase(boss, 'insectSwarm', Infinity);
 }
 
-function spawnWave(boss, player) {
+function spawnWave(boss, player, forwardSpeed) {
   const state = boss.insect;
-  const playerLane = LANES.find(lane => atLane(player.x, lane)) ?? 2;
-  const adjacent = LANES.filter(lane => Math.abs(playerLane - lane) === 1);
-  const redLane = boss.random() < 0.72 ? pick(adjacent, boss.random) : pick(LANES, boss.random);
-  const staging = redLane === playerLane ? pick(adjacent, boss.random) :
-    redLane < playerLane ? redLane + 1 : redLane - 1;
-  const candidates = LANES.filter(lane => lane !== redLane && lane !== staging);
-  const count = boss.random() < (state.tier ? 0.83 : 0.48) ? 2 : 1;
-  const origin = { z: FAR - 3, releasedAt: boss.time, originX: boss.x };
-  state.bugs.push({ ...origin, lane: redLane, red: true, seed: boss.random() });
+  const normalSpeed = state.tier ? 24 : 18;
+  const origin = { z: FAR - 3, releasedAt: boss.time, originX: boss.x, speed: normalSpeed };
+  const red = state.redGap >= 3 || (state.redGap > 0 && boss.random() < 0.58);
+  state.redGap = red ? 0 : state.redGap + 1;
+  let candidates = LANES.slice();
+  if (red) {
+    const playerLane = LANES.find(lane => atLane(player.x, lane)) ?? 2;
+    const adjacent = LANES.filter(lane => Math.abs(playerLane - lane) === 1);
+    const redLane = boss.random() < 0.72 ? pick(adjacent, boss.random) : pick(LANES, boss.random);
+    const staging = redLane === playerLane ? pick(adjacent, boss.random) : redLane + Math.sign(playerLane - redLane);
+    candidates = candidates.filter(lane => lane !== redLane && lane !== staging);
+    state.bugs.push({ ...origin, lane: redLane, red: true, seed: boss.random() });
+  }
+  const fast = !red && boss.time >= state.nextFastBug && boss.random() < 0.28;
+  if (fast) state.nextFastBug = boss.time + 0.65;
+  const count = !fast && boss.random() < (state.tier ? 0.42 : 0.22) ? 2 : 1;
   for (let i = 0; i < count; i++) {
     const [lane] = candidates.splice(Math.floor(boss.random() * candidates.length), 1);
-    state.bugs.push({ ...origin, lane, red: false, seed: boss.random() });
+    state.bugs.push({ ...origin, lane, red: false, fast, speed: fast ? normalSpeed * 1.62 : normalSpeed, seed: boss.random() });
   }
-  state.nextWave = boss.time + (state.tier ? 0.72 : 1.04) + boss.random() * 0.24;
+  // Leave room for one rendered frame before the three-row limit.
+  const gap = state.tier ? lerp(1.9, 2.2, boss.random()) : lerp(2.15, 2.45, boss.random());
+  state.nextWave = boss.time + gap * ROW_GAP / forwardSpeed;
 }
 
 export function hitRedBug(boss, player, nextLane, phase) {
@@ -77,6 +87,7 @@ export function hitRedBug(boss, player, nextLane, phase) {
   if (index === -1) return false;
   const [bug] = state.bugs.splice(index, 1);
   state.bursts.push({ ...bug, at: boss.time });
+  state.angerAt = boss.time;
   if (++state.redKills === RED_REQUIRED) {
     state.bugs.length = 0;
     moveTo(boss, 2);
@@ -103,9 +114,8 @@ function pickAttack(boss, phase) {
     return 'insectRamCue';
   }
   state.slashes++;
-  const clawLane = pick(MIDDLE.filter(lane => Math.abs(lane - state.headLane) === 1), boss.random);
-  state.side = Math.sign(clawLane - state.headLane);
-  state.attackLane = boss.random() < 0.5 ? state.headLane : clawLane;
+  state.attackLane = pick(MIDDLE.filter(lane => Math.abs(lane - state.headLane) === 1), boss.random);
+  state.side = Math.sign(state.attackLane - state.headLane);
   phase(boss, 'insectLift', state.tier ? 0.9 : 1.1);
   return null;
 }
@@ -130,19 +140,11 @@ export function strikeInsect(boss, phase) {
   state.strikeAt = boss.time;
   if (--boss.hp === 0) {
     phase(boss, 'victory', 0.95);
-  } else if (boss.hp <= boss.maxHp * 0.3 && !state.tier) {
-    state.tier = 1;
-    state.redKills = 0;
-    state.parries = 0;
-    state.slashes = 0;
-    boss.color = '#fa807d';
-    moveTo(boss, 2);
-    phase(boss, 'insectRetreat', 0.83);
-  }
+  } else if (boss.hp < RAGE_BELOW_HP && !state.tier) phase(boss, 'insectRage', 1.25);
   return true;
 }
 
-export function advanceInsect(boss, dt, player, previousX, phase) {
+export function advanceInsect(boss, dt, player, previousX, phase, forwardSpeed = 24) {
   const state = boss.insect;
   const elapsed = boss.age >= boss.duration;
   const progress = clamp(boss.age / boss.duration, 0, 1);
@@ -153,12 +155,12 @@ export function advanceInsect(boss, dt, player, previousX, phase) {
       break;
     case 'insectSwarm': {
       boss.x = Math.sin(boss.time * (state.tier ? 2.05 : 1.27)) * LANE_WIDTH * 1.24;
-      if (boss.time >= state.nextWave) spawnWave(boss, player);
+      if (boss.time >= state.nextWave) spawnWave(boss, player, forwardSpeed > 0 ? forwardSpeed : 24);
       const speed = state.tier ? 24 : 18;
       let hit = false;
       for (const bug of state.bugs) {
         const lastZ = bug.z;
-        bug.z -= dt * speed;
+        bug.z -= dt * (bug.speed ?? speed);
         if (!bug.red && lastZ >= 0 && bug.z < 0) {
           const x = lerp(previousX, player.x, lastZ / (lastZ - bug.z));
           if (Math.abs(x - LANE_CENTERS[bug.lane]) < LANE_WIDTH * 0.41 && (player.y ?? 0) < 1.05) {
@@ -220,6 +222,14 @@ export function advanceInsect(boss, dt, player, previousX, phase) {
         reposition(boss, phase);
       }
       break;
+    case 'insectRage':
+      if (elapsed) {
+        Object.assign(state, { tier: 1, redKills: 0, parries: 0, slashes: 0 });
+        boss.color = '#fa807d';
+        moveTo(boss, 2);
+        phase(boss, 'insectRetreat', 0.83);
+      }
+      break;
     case 'insectRetreat':
       state.arena = 1 - easeInOutCubic(progress);
       boss.z = lerp(NEAR, FAR, 1 - state.arena);
@@ -234,16 +244,16 @@ export function advanceInsect(boss, dt, player, previousX, phase) {
 }
 
 export function insectPrompt(boss) {
-  const state = boss.insect;
   switch (boss.phase) {
-    case 'arrival': return { text: boss.guide };
-    case 'insectSwarm': return { text: '击碎红虫 ' + state.redKills + ' / ' + RED_REQUIRED };
+    case 'arrival':
+    case 'insectSwarm':
     case 'insectAnger':
-    case 'insectApproach': return { text: '虫皇逼近' };
-    case 'insectStun': return { text: '连按 W 撞击', action: '撞击', key: 'W', charge: 1 - boss.age / boss.duration };
-    case 'insectRetreat': return { text: '虫皇狂暴' };
-    case 'victory': return { text: '目标击败' };
-    default: return { text: '弹反 ' + state.parries + ' / ' + PARRIES_REQUIRED, action: '弹反', key: 'S' };
+    case 'insectApproach':
+    case 'insectRage':
+    case 'insectRetreat':
+    case 'victory': return {};
+    case 'insectStun': return { action: '撞击', key: 'W' };
+    default: return { action: '弹反', key: 'S' };
   }
 }
 

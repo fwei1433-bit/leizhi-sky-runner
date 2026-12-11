@@ -13,16 +13,12 @@ export function bindInput(game, canvas, dom, audio, controls) {
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   const entered = [];
   let previousLevel;
-  let previousTrack;
 
   function checkBossSequence(direction) {
     const selecting = game.state === STATE.READY && game.menuView === 'levels';
-    const flying = !game.boss && (game.state === STATE.TAKEOFF || game.state === STATE.PLAYING);
-    const level = selecting ? game.selectedLevel : flying ? game.level?.number : undefined;
-    const track = flying ? game.track : null;
-    if (!direction || level !== previousLevel || track !== previousTrack) entered.length = 0;
+    const level = selecting ? game.selectedLevel : undefined;
+    if (!direction || level !== previousLevel) entered.length = 0;
     previousLevel = level;
-    previousTrack = track;
     if (!direction || !BOSSES[level]) return false;
     entered.push(direction);
     if (entered.length > BOSS_SEQUENCE.length) entered.shift();
@@ -44,7 +40,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
   }
 
   window.addEventListener('keydown', (e) => {
-    if (dom.encounterGuide.open) return;
+    if (dom.storyDialog.open || dom.encounterGuide.open) return;
     if (game.state === STATE.OVER && e.code === 'Space') {
       e.preventDefault();
       if (!e.repeat) (dom.nextLevel.hidden ? restartResult : advanceToNextLevel)();
@@ -100,7 +96,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
       if (code === 'KeyP' || code === 'Escape' || code === 'Space') {
         resumeGame();
       }
-      if (code === 'KeyR') beginRun();
+      if (code === 'KeyR') restartResult();
       return;
     }
 
@@ -157,7 +153,6 @@ export function bindInput(game, canvas, dom, audio, controls) {
     beginRun();
   });
   dom.levelStartBtn.addEventListener('click', () => beginRun());
-  dom.replayRoute.addEventListener('click', () => beginRun(true));
   dom.menuBack.addEventListener('click', () => {
     entered.length = 0;
     setMode('home');
@@ -165,7 +160,7 @@ export function bindInput(game, canvas, dom, audio, controls) {
   dom.resumeBtn.addEventListener('click', () => { sound.init(); resumeGame(); });
   dom.menuFromPause.addEventListener('click', returnToMenu);
   dom.restartBtn.addEventListener('click', restartResult);
-  dom.restartFromPause.addEventListener('click', () => { sound.init(); beginRun(); });
+  dom.restartFromPause.addEventListener('click', () => { sound.init(); restartResult(); });
   dom.difficultyOptions.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-difficulty]');
     if (!btn) return;

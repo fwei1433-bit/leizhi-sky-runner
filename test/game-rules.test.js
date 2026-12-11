@@ -11,6 +11,7 @@ import { coinPickupFraction } from '../src/coins.js';
 import { LEVEL_ROUTE, projectMapPoint } from '../src/level-map.js';
 import { createWeather, warningPulse } from '../src/weather.js';
 import { activateField, chargeCountdown, chargeStrength, fieldStatus, resolveCharge, scheduleCharge } from '../src/lightning.js';
+import { BOSSES } from '../src/bosses.js';
 
 function seededRandom(seed) {
   return () => {
@@ -196,16 +197,17 @@ test('campaign difficulty climbs gradually to the old Level 14 settings', () => 
 
 test('every 60-second level has a clear finish and exactly ten reachable big coins', () => {
   assert.equal(getLevel(1).coins, 95);
-  assert.equal(getLevel(20).coins, 170);
+  assert.equal(getLevel(19).coins, 166);
 
   for (let number = 1; number <= 20; number++) {
+    if (BOSSES[number]) continue;
     const level = getLevel(number);
     if (number > 1) {
       assert.ok(level.coins > getLevel(number - 1).coins);
     }
     assert.equal(level.bigCoins, 10);
     assert.ok(Math.abs(levelDistance(level, 60) - level.finish) < 1e-8);
-    assert.equal(level.lightning, number >= 5);
+    assert.equal(level.lightning, number >= 4);
     for (let seed = 1; seed <= 20; seed++) {
       const track = createTrack(level, seededRandom(seed), level);
       let coins = 0, visited = -1, previousLane = 2;
@@ -268,9 +270,12 @@ test('storms telegraph two damaging strikes closer together than lightning repai
   const charge = scheduleCharge(0, 0);
   assert.ok(warningPulse(charge, 2.9).beat - warningPulse(charge, 2.4).beat >
     warningPulse(charge, 0.5).beat - warningPulse(charge, 0).beat);
-  const disabled = createWeather(getLevel(4), seededRandom(5), 60);
+  const disabled = createWeather(getLevel(3), seededRandom(5), 60);
   disabled.update(50, 1);
   assert.equal(disabled.stormy, false);
+  const firstStorm = createWeather(getLevel(4), seededRandom(5), 60);
+  for (let now = 0; now < 60 && !firstStorm.charge; now += 0.25) firstStorm.update(now, 0.25);
+  assert.ok(firstStorm.charge);
 });
 
 test('field lasts 1.2 s and recharges for 2 s after expiring', () => {

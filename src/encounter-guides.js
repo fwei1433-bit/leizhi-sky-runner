@@ -1,7 +1,9 @@
-import { ROW_GAP, STATE } from './config.js';
+import { drawBirdKing } from './bird-king-art.js';
 import { createFlightHelicopter } from './helicopter.js';
-import { chargeCountdown } from './lightning.js';
+import { createInsectArt } from './insect-boss-art.js';
 import { TAU } from './math.js';
+import { drawTelevision } from './television-art.js';
+import { TV_STUN_TAPS } from './television.js';
 
 const STORAGE_KEY = 'skyRunnerEncounterGuides';
 const LESSONS = {
@@ -21,9 +23,20 @@ const LESSONS = {
     image: '蓝色防御场包住直升机，落雷打在防御场外。'
   },
   laser: {
-    title: '棱镜巡猎机',
-    text: '激光蓄力时离开变红的航道。每轮射击结束后，从左侧或右侧追至并飞，再按 F 或点「肘击」。',
+    text: '激光蓄力时离开变红的航道。一组六次射击结束后，保持巡航高度，从相邻航道追至并飞。出现「肘击」时按 F 或点按钮。',
     image: '直升机避开红色激光航道，随后从侧面靠近巡猎机。'
+  },
+  television: {
+    text: `变道避开齿轮和散落的零件。被屏幕电波震晕时，快速按任意键或点按屏幕 ${TV_STUN_TAPS} 下。挣脱两次后，电视机出现雪花并减速，飞到附近按 F 或点「肘击」。命中时，场上的齿轮和零件会碎裂。`,
+    image: '狂频电视机的屏幕发出环形电波。'
+  },
+  birdKing: {
+    text: '鸟王会在鸟群、交替高云和蛇形龙卷风中选两种接连攻击。观察空出的航道，绕开飞鸟、云墙和龙卷风。等鸟王力竭减速，保持巡航高度，从相邻航道追至并飞，再按 F 或点「肘击」。',
+    image: '白头鹰展开深褐色双翼。'
+  },
+  insect: {
+    text: '躲开黑虫，带尾迹的黑虫飞得更快。等红虫到身侧时横移撞碎，撞碎四只后进入三航道交战。虫皇抬哪只爪就砍哪侧，后撤时会沿正前方冲撞。冲到面前时按 S 或点「弹反」，成功三次后趁眩晕连按 W 或连点「撞击」。',
+    image: '展开双翼和两只镰爪的镰翼虫皇。'
   }
 };
 
@@ -109,7 +122,7 @@ function fighter(ctx, x, y) {
   ctx.restore();
 }
 
-function drawLesson(ctx, drawHelicopter, kind) {
+function drawLesson(ctx, drawHelicopter, kind, boss) {
   const backdrop = ctx.createLinearGradient(0, 0, 0, 250);
   backdrop.addColorStop(0, kind === 'lightning' ? '#2c224d' : '#193453');
   backdrop.addColorStop(1, kind === 'lightning' ? '#594868' : '#3b7397');
@@ -186,6 +199,20 @@ function drawLesson(ctx, drawHelicopter, kind) {
     return;
   }
 
+  if (kind === 'television') {
+    drawTelevision(ctx, { ...boss, phase: 'tvSignal' }, { x: 320, y: 122, s: 32 });
+    return;
+  }
+  if (kind === 'birdKing') {
+    drawBirdKing(ctx, boss, { x: 320, y: 112, s: 56 }, 0, 1);
+    return;
+  }
+  if (kind === 'insect') {
+    const portrait = createInsectArt(ctx, () => ({ x: 320, y: 102, s: 122 }));
+    portrait.draw(boss, 0);
+    return;
+  }
+
   line(ctx, [[321, 30], [321, 220]], '#b4e8fa66');
   for (const x of [64, 126, 188, 250]) line(ctx, [[x, 77], [x, 220]], '#b4e8fa44');
   ctx.fillStyle = '#ff4b685f';
@@ -201,7 +228,7 @@ function drawLesson(ctx, drawHelicopter, kind) {
   arrow(ctx, 458, 136, 0, '#ffdd9b');
 }
 
-export function createEncounterGuides(game, dom, sound) {
+export function createEncounterGuides(game, dom) {
   const { encounterGuide: dialog, encounterTitle: title, encounterText: text, encounterArt: art } = dom;
   const ctx = art.getContext('2d');
   const seen = new Set();
@@ -214,37 +241,37 @@ export function createEncounterGuides(game, dom, sound) {
     }
   } catch (_) {}
 
-  function show(kind) {
-    if (active || seen.has(kind)) return;
+  function show(kind, onClose, replay = false) {
     const lesson = LESSONS[kind];
-    active = kind;
-    title.textContent = lesson.title;
+    if (!lesson || active || (!replay && seen.has(kind))) return false;
+    active = { kind, onClose };
+    title.textContent = lesson.title ?? game.boss.name;
     text.textContent = lesson.text;
     art.setAttribute('aria-label', lesson.image);
     drawHelicopter ??= createFlightHelicopter(game, ctx);
-    drawLesson(ctx, drawHelicopter, kind);
+    drawLesson(ctx, drawHelicopter, kind, game.boss);
     dialog.showModal();
-    sound.pauseMusic();
+    return true;
   }
 
-  dialog.addEventListener('close', () => {
-    if (!active) return;
-    seen.add(active);
+  function complete() {
+    if (!active || dialog.open) return;
+    const { kind, onClose } = active;
+    seen.add(kind);
     active = null;
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...seen])); } catch (_) {}
-    if (game.state === STATE.PLAYING && !document.hidden) sound.playMusic();
-  });
-
-  function checkFlight() {
-    if (!seen.has('lightning') && chargeCountdown(game.weather.charge, game.runSeconds)) show('lightning');
-    else if (!seen.has('bird') && game.birdWarnings.length) show('bird');
-    else if (!seen.has('tall')) {
-      const lookahead = Math.max(ROW_GAP * 5, game.speed * 1.35);
-      const approaching = game.rows.some(row => row.wz > game.distance && row.wz <= game.distance + lookahead &&
-        row.cells.some(cell => cell?.type === 'tall' && !cell.shattered));
-      if (approaching) show('tall');
-    }
+    onClose();
   }
 
-  return { show, checkFlight };
+  function dismiss(event) {
+    event.preventDefault();
+    dialog.close();
+    complete();
+  }
+
+  dialog.addEventListener('submit', dismiss);
+  dialog.addEventListener('cancel', dismiss);
+  dialog.addEventListener('close', complete);
+
+  return show;
 }

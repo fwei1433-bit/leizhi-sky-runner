@@ -1,6 +1,6 @@
 import { LANE_CENTERS } from './config.js';
 import { TAU, clamp } from './math.js';
-import { TV_SHATTER_TIME } from './television.js';
+import { TV_SHATTER_TIME, TV_STUN_TAPS } from './television.js';
 
 const ink = '#252035';
 const metal = '#93949b';
@@ -228,9 +228,9 @@ export function drawTelevisionStun(ctx, boss, player, W) {
   ctx.fillStyle = '#fff3de';
   ctx.font = 'bold 13px monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('连按任意键 / 点击', x, y - 5);
-  for (let i = 0; i < boss.tvRequired; i++) {
-    const width = 131 / boss.tvRequired;
+  ctx.fillText(`连按 / 点击 ${TV_STUN_TAPS} 下`, x, y - 5);
+  const width = 131 / TV_STUN_TAPS;
+  for (let i = 0; i < TV_STUN_TAPS; i++) {
     rect(ctx, x - 65 + i * width, y + 1, width - 2, 7, i < boss.tvTaps ? '#f4c978' : '#5f526e');
   }
   rect(ctx, x - 65, y + 13, 130 * clamp(1 - boss.age / boss.duration, 0, 1), 3, '#e9979f');

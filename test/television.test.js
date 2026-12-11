@@ -14,23 +14,29 @@ test('the television launches faster fixed-lane gears and keeps slower parts mov
   assert.equal(gear.lane, lane);
   assert.ok(start - gear.z > 32 * 0.12);
   const part = { lane: 0, z: 12 };
-  Object.assign(boss, { phase: 'tvStun', age: 0, duration: 2.7, tvParts: [part], tvTaps: 0, tvRequired: 8 });
+  Object.assign(boss, { phase: 'tvStun', age: 0, duration: 2.7, tvParts: [part], tvTaps: 0 });
   advanceBoss(boss, 0.5, player, 32);
   assert.ok(part.z > 0 && part.z < 12);
 });
 
-test('two successful mash escapes open the elbow window; timing out does not count', () => {
+test('five taps break each stun at every health tier, and two escapes open the elbow window', () => {
   const boss = createBoss(10, () => 0.5);
   const player = { x: 2.5, y: 0 };
-  for (const successful of [true, false, true]) {
-    Object.assign(boss, { phase: 'tvStun', age: 0, duration: 2.7, tvCleared: false, tvTaps: 0, tvRequired: 8 });
-    if (successful) for (let i = 0; i < 8; i++) assert.equal(televisionTap(boss), true);
-    else {
-      boss.age = 2.69;
+  for (const [health, successful] of [[4, true], [2, false], [1, true]]) {
+    Object.assign(boss, { phase: 'tvSignal', age: 0, duration: 0.95, hp: health });
+    advanceBoss(boss, 0.95, player, 32);
+    assert.equal(boss.phase, 'tvStun');
+    for (let i = 0; i < 4; i++) assert.equal(televisionTap(boss), true);
+    assert.equal(boss.tvCleared, false);
+    if (!successful) {
+      boss.age = boss.duration - 0.01;
       assert.equal(advanceBoss(boss, 0.02, player, 32), 'tvStunCollision');
       assert.equal(boss.tvEscapes, 1);
       continue;
     }
+    assert.equal(televisionTap(boss), true);
+    assert.equal(boss.tvCleared, true);
+    assert.equal(televisionTap(boss), false);
     advanceBoss(boss, 0.01, player, 32);
   }
   assert.equal(boss.phase, 'tvStatic');

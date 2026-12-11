@@ -6,17 +6,12 @@ import { CLOUD_LENGTH, chooseKingPatterns, createKingAttack, kingTier, launchKin
 import { SPECIALS, makeSpecial, setSpecialBeat, specialConnects } from './boss-specials.js';
 
 export const BOSSES = Object.freeze({
-  5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d',
-    guide: '避开正在聚光的航道。每套激光结束后，追到侧面按 F。' },
-  10: { kind: 'television', name: '狂频电视机', hp: 4, color: '#e7a95d',
-    guide: '避开齿轮和零件。挣脱两次眩晕后，飞到电视机附近按 F。' },
-  15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77',
-    guide: '留意鸟群、交替封路的高云和蛇形龙卷风。鸟王力竭后，从侧面追近按 F。' },
-  20: { kind: 'insect', name: '镰翼虫皇', hp: 50, color: '#d7a6fc',
-    guide: '变道撞碎身侧红虫，避开挥爪红圈。虫皇冲来时按 S，弹反三次后连按 W。' }
+  5: { kind: 'laser', name: '棱镜巡猎机', hp: 4, color: '#ff648d' },
+  10: { kind: 'television', name: '狂频电视机', hp: 4, color: '#e7a95d' },
+  15: { kind: 'birdKing', name: '鸟王', hp: 4, color: '#f6bd77' },
+  20: { kind: 'insect', name: '镰翼虫皇', hp: 50, color: '#d7a6fc' }
 });
 
-const CHECKPOINT_KEY = 'skyRunnerBossCheckpoints';
 export const ELBOW_IMPACT_TIME = 0.28;
 const ELBOW_TIME = 0.62;
 const ELBOW_REQUIRED_TIME = ELBOW_IMPACT_TIME + 0.05;
@@ -37,7 +32,7 @@ for (let bits = 1; bits < 1 << LANE_COUNT; bits++) {
 }
 
 export function laserCadence(fired) {
-  return lerp(2, 0.5, clamp(fired / LASER_FULL_SPEED_SHOT, 0, 1));
+  return lerp(1.85, 0.47, clamp(fired / LASER_FULL_SPEED_SHOT, 0, 1));
 }
 
 export function chooseLaserLanes(previous, fired, random, target) {
@@ -60,21 +55,6 @@ const SCOUT_FORMATIONS = [[0, 2], [0, 3], [0, 4], [1, 3], [1, 4], [2, 4]];
 const CARRIER_IMPACT_TIME = 1.22;
 const CARRIER_SCOUT_WAVES = 3;
 const CARRIER_WEAK_TIME = 2.7;
-
-export function loadBossCheckpoints() {
-  const checkpoints = {};
-  try {
-    const saved = JSON.parse(localStorage.getItem(CHECKPOINT_KEY) ?? '{}');
-    for (const key of Object.keys(BOSSES)) {
-      if (Number.isInteger(saved?.[key]) && saved[key] >= 0) checkpoints[key] = saved[key];
-    }
-  } catch (_) {}
-  return checkpoints;
-}
-
-export function saveBossCheckpoints(checkpoints) {
-  try { localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(checkpoints)); } catch (_) {}
-}
 
 export function createBoss(number, random = Math.random) {
   const spec = BOSSES[number];
@@ -447,7 +427,7 @@ function finishLaser(boss, player) {
 export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x) {
   boss.time += dt;
   boss.age += dt;
-  if (boss.kind === 'insect') return advanceInsect(boss, dt, player, previousX, phase);
+  if (boss.kind === 'insect') return advanceInsect(boss, dt, player, previousX, phase, forwardSpeed);
   if (boss.kind === 'television' && boss.tvBursts.length && boss.time - boss.hitAt >= TV_SHATTER_TIME) {
     boss.tvBursts.length = 0;
   }
@@ -566,68 +546,9 @@ export function advanceBoss(boss, dt, player, forwardSpeed, previousX = player.x
 }
 
 export function bossPrompt(boss, player) {
-  const { kind, phase: state } = boss;
-  if (kind === 'insect') return insectPrompt(boss);
-  if (state === 'arrival') return { text: boss.guide };
-  if (state.startsWith('tv')) return { text: state === 'tvStun'
-    ? '连按任意键挣脱，进度 ' + boss.tvTaps + ' / ' + boss.tvRequired : '注意电视机的攻击动作' };
-  if (state === 'victory') return { text: '目标击败' };
-  if (boss.kingAttack) {
-    const text = { flock: '鸟群来袭', clouds: '交替高云', tornado: '蛇形龙卷风' }[boss.kingAttack.kind];
-    return { text };
-  }
-  if (boss.special) {
-    const special = boss.special, info = SPECIALS[special.key];
-    const hint = special.height === 'high' ? '保持低空' : special.height === 'low' ? '准备飞跃' : info.hint;
-    return { text: info.name + ' ' + (special.beat + 1) + '/' + info.beats + '，' + hint };
-  }
-  if (kind === 'carrier') {
-    if (boss.missile) return { text: '导弹飞向运输机' };
-    if (state === 'carrierWeak') {
-      const charge = clamp(boss.age / boss.duration, 0, 1);
-      if (carrierCanLaunch(boss)) return { text: '运输机虚弱，现在开火', action: '发射导弹', key: 'F', charge };
-      return { text: '运输机虚弱，还差 ' + (3 - boss.parts) + ' 个零件', charge };
-    }
-    if (state === 'carrierRecovery') return { text: '运输机受创，正在恢复' };
-    const strike = boss.carrierStrike;
-    const text = strike ? (strike.firing ? '甲板炮正在扫射' : '甲板炮锁定，离开紫色航道') :
-      boss.parts >= 3 ? '零件已集齐，等待运输机虚弱' :
-      '青框亮起时，从相邻航道横移肘击侦察机';
-    return { text };
-  }
-  if (state === 'vulnerable') {
-    const charge = clamp(boss.age / boss.duration, 0, 1);
-    if (kind === 'television') {
-      if (bossCanMelee(boss, player)) return { text: '可以肘击', action: '肘击', key: 'F', charge };
-      return { text: boss.elbow?.pending ? '肘击中' : '靠近电视机', charge };
-    }
-    if (bossCanMelee(boss, player)) return { text: '已并飞，可以肘击', action: '肘击', key: 'F', charge };
-    if (boss.elbow?.pending) return { text: '肘击中，保持并飞', charge };
-    if (boss.duration - boss.age <= ELBOW_REQUIRED_TIME) return { text: '充能完成，即将拉开距离', charge };
-    if (boss.z <= ELBOW_Z && Math.abs(player.y ?? 0) > 0.44) return { text: '回到巡航高度后再肘击', charge };
-    const text = boss.z > ELBOW_Z
-      ? kind === 'laser' ? '充能减速，从侧面追近' : '力竭减速，从侧面追近'
-      : '贴近左侧或右侧的相邻航道';
-    return { text, charge };
-  }
-  if (state === 'warning' || state === 'attack') {
-    if (kind === 'laser') return { text: '激光 ' + (boss.salvo + 1) + ' / ' + LASER_PULSES + '，离开粉红航道' };
-    return { text: '第一发，追踪导弹正在锁定' };
-  }
-  if (state === 'inbound') {
-    const ready = bossCanParry(boss);
-    return { text: boss.time < boss.earlyUntil ? '稍早了，等蓝光' : ready ? (boss.duration - boss.age <= PERFECT_PARRY_WINDOW ? '金环，完美弹反！' : '蓝环，可以弹反') : '等锁定框变蓝',
-      action: '弹反', key: 'S', ready };
-  }
-  if (state === 'reflecting') return { text: (boss.perfectParry ? '完美弹反，双倍回击' : '弹反成功') + '，准备变道' };
-  if (state === 'dodgeWarning' && boss.salvo === 1 && boss.reflectedHit) {
-    return { text: '弹反已命中，躲避后续攻势' };
-  }
-  if (state === 'dodgeWarning' || state === 'dodge') {
-    const index = boss.salvo + 1;
-    const locked = boss.missile?.locked;
-    return { text: '第 ' + index + ' 发，' + (locked ? '红色准星已锁定，变道或飞跃' : '红色导弹追踪中，等准星锁定') };
-  }
-  if (state === 'salvoEnd') return { text: boss.reflectedHit ? '武装机过热，回击命中' : '武装机过热，等待下一次弹反机会' };
-  return { text: '对方正在拉开距离' };
+  if (boss.kind === 'insect') return insectPrompt(boss);
+  if (boss.kind === 'carrier' && carrierCanLaunch(boss)) return { action: '发射导弹', key: 'F' };
+  if (bossCanMelee(boss, player)) return { action: '肘击', key: 'F' };
+  if (boss.phase === 'inbound') return { action: '弹反', key: 'S', ready: bossCanParry(boss) };
+  return {};
 }

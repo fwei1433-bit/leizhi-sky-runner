@@ -534,8 +534,7 @@ export function createBossScene(game, ctx, camera) {
     ctx.restore();
   }
 
-  function draw() {
-    const boss = game.boss;
+  function draw(boss = game.boss) {
     if (boss.kind === 'insect') {
       insectArt.draw(boss, game.crash?.t ?? 0);
       return;

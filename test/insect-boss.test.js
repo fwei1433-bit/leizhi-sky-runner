@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { advanceBoss, bossCrushInsect, bossInsectParry, bossInsectStrike, createBoss } from '../src/bosses.js';
-import { LANE_CENTERS } from '../src/config.js';
+import { LANE_CENTERS, ROW_GAP } from '../src/config.js';
 import { narrowInsectArena, redBugInReach } from '../src/insect-boss.js';
 
 const STEP = 1 / 120;
@@ -33,6 +33,7 @@ test('red bugs break on a neighboring lane change at contact depth and four trig
     center(player, red.lane === 0 ? 1 : red.lane - 1);
     assert.equal(bossCrushInsect(boss, { ...player, y: 1.5 }, red.lane), false);
     assert.equal(bossCrushInsect(boss, player, red.lane), true);
+    assert.equal(boss.insect.angerAt, boss.time);
     assert.equal(boss.elbow.direction, Math.sign(LANE_CENTERS[red.lane] - player.x));
     assert.ok(boss.insect.bursts.some(burst => burst.seed === red.seed));
   }
@@ -98,10 +99,11 @@ test('mirrored attacks strike the lane beside the head and early or late parries
   assert.equal(bossInsectParry(boss, player), false);
 });
 
-test('a claw can target the head lane and locks its warning through the dodge window', () => {
-  for (const [head, side, tier] of [[1, 1, 0], [3, -1, 1]]) {
-    const boss = createBoss(20, () => 0.25);
+test('a raised claw locks its own side for the whole windup and leaves the head lane clear', () => {
+  for (const [roll, side, tier] of [[0.25, -1, 0], [0.75, 1, 1]]) {
+    const boss = createBoss(20, () => roll);
     const player = { x: 0 };
+    const head = 2;
     Object.assign(boss, { phase: 'insectShift', age: 0, duration: STEP, z: 6.3 });
     Object.assign(boss.insect, { moveLane: head, tier });
     center(player, head);
@@ -110,8 +112,7 @@ test('a claw can target the head lane and locks its warning through the dodge wi
     assert.equal(boss.insect.side, side);
     assert.ok(boss.duration >= 0.9);
     assert.equal(advanceBoss(boss, boss.duration - STEP, player), null);
-    assert.equal(boss.insect.attackLane, head);
-    center(player, head + side);
+    assert.equal(boss.insect.attackLane, head + side);
     assert.equal(advanceBoss(boss, 2 * STEP, player), 'insectSlash');
     assert.equal(advanceBoss(boss, boss.duration, player), null);
     assert.equal(boss.phase, 'insectClawRecover');
@@ -119,7 +120,44 @@ test('a claw can target the head lane and locks its warning through the dodge wi
   }
 });
 
-test('three parries stun once, W preserves health across stuns and 15 HP switches tempo immediately', () => {
+test('swarm waves stay within three rows and contain intermittent red bugs and noticeably faster black bugs', () => {
+  for (const [tier, dt] of [[0, STEP], [1, 0.05]]) {
+    let seed = 938;
+    const boss = createBoss(20, () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32);
+    const player = { x: 0, y: 1.5 };
+    const forwardSpeed = 55;
+    boss.insect.tier = tier;
+    const waves = new Map();
+    while (waves.size < 55 && boss.time < 32) {
+      advanceBoss(boss, dt, player, forwardSpeed);
+      for (const bug of boss.insect.bugs) {
+        if (!waves.has(bug.releasedAt)) waves.set(bug.releasedAt, new Set());
+        waves.get(bug.releasedAt).add(bug);
+      }
+    }
+    assert.equal(waves.size, 55);
+    let previous = 0;
+    let empty = 0;
+    let sawFast = false;
+    for (const [time, wave] of waves) {
+      if (previous) assert.ok((time - previous) * forwardSpeed <= 3 * ROW_GAP);
+      previous = time;
+      const red = [...wave].some(bug => bug.red);
+      assert.ok(!red || empty > 0 || time === waves.keys().next().value);
+      empty = red ? 0 : empty + 1;
+      assert.ok(empty <= 3);
+      for (const bug of wave) {
+        if (!bug.fast) continue;
+        assert.equal(bug.red, false);
+        assert.ok(bug.speed > (tier ? 24 : 18) * 1.5);
+        sawFast = true;
+      }
+    }
+    assert.equal(sawFast, true);
+  }
+});
+
+test('three parries stun once, W preserves health across stuns, and HP below 30 announces rage before it starts', () => {
   const boss = createBoss(20, () => 0.4);
   const player = { x: 0 };
   Object.assign(boss, { phase: 'insectShift', age: 0, duration: 0.2, z: 6.3 });
@@ -139,9 +177,16 @@ test('three parries stun once, W preserves health across stuns and 15 HP switche
   advanceBoss(boss, 1.5, player);
   assert.equal(boss.insect.parries, 0);
   assert.equal(bossInsectStrike(boss), false);
-  Object.assign(boss, { phase: 'insectStun', age: 0, duration: 1.5, hp: 16 });
+  Object.assign(boss, { phase: 'insectStun', age: 0, duration: 1.5, hp: 31 });
   assert.equal(bossInsectStrike(boss), true);
-  assert.equal(boss.hp, 15);
+  assert.equal(boss.hp, 30);
+  assert.equal(boss.phase, 'insectStun');
+  assert.equal(bossInsectStrike(boss), true);
+  assert.equal(boss.hp, 29);
+  assert.equal(boss.phase, 'insectRage');
+  assert.equal(boss.insect.tier, 0);
+  assert.equal(bossInsectStrike(boss), false);
+  advanceBoss(boss, boss.duration, player);
   assert.equal(boss.phase, 'insectRetreat');
   assert.equal(boss.insect.tier, 1);
   assert.equal(bossInsectStrike(boss), false);

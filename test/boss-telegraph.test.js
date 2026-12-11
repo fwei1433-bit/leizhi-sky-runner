@@ -80,8 +80,8 @@ test('late laser sequences vary while keeping a neighboring gap from every previ
     previous = next;
   }
   assert.ok(patterns.size > 12);
-  assert.equal(laserCadence(0), 2);
-  assert.equal(laserCadence(23), 0.5);
+  assert.equal(laserCadence(0), 1.85);
+  assert.ok(Math.abs(laserCadence(23) - 0.47) < 1e-9);
   assert.ok(laserCadence(12) < laserCadence(6));
 });
 
@@ -89,7 +89,7 @@ test('laser fire samples the lanes once and keeps the original three possible bo
   const boss = createBoss(5, () => 0.8);
   const player = { x: LANE_CENTERS[1], y: 0 };
   advanceBoss(boss, boss.duration, player, 25);
-  assert.equal(boss.duration + LASER_FLASH_TIME, 2);
+  assert.equal(boss.duration + LASER_FLASH_TIME, laserCadence(0));
   assert.equal(advanceBoss(boss, boss.duration - 0.001, player, 25), null);
   assert.equal(advanceBoss(boss, 0.002, player, 25), 'fire');
   assert.equal(boss.duration, LASER_FLASH_TIME);

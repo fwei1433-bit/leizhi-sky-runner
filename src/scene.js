@@ -1744,7 +1744,7 @@ export function createScene(game, ctx, camera) {
     game.viewOffsetX = game.startPan * (1 - climb);
   }
 
-  function render() {
+  function render(bossEntrance = false) {
     camera.syncResolution();
     computeView();
 
@@ -1775,7 +1775,7 @@ export function createScene(game, ctx, camera) {
       if (game.boss) {
         const king = game.boss.kind === 'birdKing';
         if (king) drawRowObjects(game.boss.z);
-        drawBossBattle();
+        drawBossBattle(bossEntrance ? { ...game.boss, z: 8 } : game.boss);
         if (king) {
           drawRowObjects(-Infinity, game.boss.z);
           drawBirdWarning();

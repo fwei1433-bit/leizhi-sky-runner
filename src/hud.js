@@ -1,6 +1,7 @@
 import { MAX_HP, DIFFICULTIES, STATE, LEVEL_SECONDS } from './config.js';
 import { FIELD_TIME, chargeCountdown, fieldStatus } from './lightning.js';
 import { bossPrompt } from './bosses.js';
+import { clamp } from './math.js';
 
 const COIN_GAIN_DURATION = 0.74;
 const COIN_GAIN_GROUP_WINDOW = 0.14;
@@ -29,6 +30,7 @@ export function createHud(game, dom) {
     setText(dom.distanceText, boss ? boss.time.toFixed(1) : game.level
       ? Math.max(0, LEVEL_SECONDS - game.runSeconds).toFixed(1)
       : game.runScore.toLocaleString('en-US'));
+    dom.coinCard.hidden = Boolean(boss);
     setText(dom.coinText, game.coinsCollected.toLocaleString('en-US'));
     dom.coinGain.hidden = game.worldTime >= game.coinGainUntil;
     setText(dom.coinGoal, game.level ? '/ ' + game.level.coins : '枚');
@@ -70,39 +72,18 @@ export function createHud(game, dom) {
       dom.bossAction.hidden = true;
       return;
     }
-    const prompt = bossPrompt(boss, game.player);
-    const insect = boss.kind === 'insect';
-    const showHp = !insect || boss.phase === 'insectStun';
-    if (dom.bossHud.style.getPropertyValue('--boss-color') !== boss.color) dom.bossHud.style.setProperty('--boss-color', boss.color);
-    dom.bossHud.classList.toggle('insect-hud', insect);
     setText(dom.bossName, boss.name);
-    dom.bossHp.hidden = dom.bossMeter.hidden = !showHp;
-    if (showHp) {
-      setText(dom.bossHp, boss.hp + ' / ' + boss.maxHp);
-      const cells = insect ? 1 : boss.maxHp;
-      if (dom.bossMeter.childElementCount !== cells) {
-        dom.bossMeter.replaceChildren(...Array.from({ length: cells }, () => document.createElement('span')));
-      }
-      if (insect) dom.bossMeter.style.setProperty('--health', boss.hp / boss.maxHp);
-      for (let index = 0; index < cells; index++) {
-        dom.bossMeter.children[index].classList.toggle('filled', index < boss.hp);
-      }
+    const health = clamp(boss.hp / boss.maxHp, 0, 1);
+    if (dom.bossMeter.style.getPropertyValue('--health') !== String(health)) {
+      dom.bossMeter.style.setProperty('--health', health);
+      dom.bossMeter.dataset.health = health <= 0.25 ? 'low' : health <= 0.5 ? 'half' : 'high';
+      dom.bossMeter.setAttribute('aria-valuenow', Math.round(health * 100));
     }
-    if (dom.bossPrompt.textContent !== prompt.text) dom.bossPrompt.textContent = prompt.text;
-    dom.bossCharge.hidden = prompt.charge === undefined;
-    if (!dom.bossCharge.hidden) {
-      dom.bossChargeMeter.value = prompt.charge;
-      dom.bossChargeMeter.setAttribute('aria-label', insect ? '眩晕剩余时间' : 'Boss 充能');
-    }
-    dom.bossParts.hidden = boss.kind !== 'carrier';
-    if (!dom.bossParts.hidden) {
-      const count = Math.min(3, boss.parts);
-      dom.bossParts.dataset.count = count;
-      dom.bossParts.setAttribute('aria-label', '零件 ' + count + ' / 3');
-    }
+
+    const prompt = bossPrompt(boss, game.player);
     dom.bossAction.hidden = !prompt.action;
     if (prompt.action) {
-      dom.bossAction.classList.toggle('insect-action', insect);
+      dom.bossAction.classList.toggle('insect-action', boss.kind === 'insect');
       dom.bossAction.dataset.ready = String(prompt.ready ?? true);
       setText(dom.bossActionLabel, prompt.action);
       setText(dom.bossActionKey, prompt.key);

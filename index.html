@@ -100,7 +100,7 @@
 
   <div class="hud-right">
     <div class="stats">
-      <div class="stat-card coin-card">
+      <div class="stat-card coin-card" id="coinCard">
         <span><i class="coin-dot" aria-hidden="true"></i>金币</span>
         <strong id="coinText">0</strong><em id="coinGoal">枚</em>
         <div class="coin-gain" id="coinGain" role="status" hidden></div>
@@ -130,11 +130,11 @@
 </div>
 
 <section id="bossHud" class="boss-hud" aria-label="Boss 战状态" hidden>
-  <div class="boss-heading"><strong id="bossName"></strong><span id="bossHp"></span></div>
-  <div class="boss-meter" id="bossMeter" aria-hidden="true"></div>
-  <p id="bossPrompt" class="boss-status-text" role="status"></p>
-  <div id="bossCharge" class="boss-charge" hidden><progress id="bossChargeMeter" max="1" aria-label="Boss 充能"></progress></div>
-  <div id="bossParts" class="boss-parts" role="img" hidden><i></i><i></i><i></i></div>
+  <strong id="bossName" class="boss-name"></strong>
+  <div id="bossMeter" class="boss-meter" role="progressbar" aria-label="Boss 血量"
+    aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+    <span class="boss-meter-fill"></span>
+  </div>
 </section>
 <button class="boss-action" id="bossAction" type="button" hidden>
   <span id="bossActionLabel"></span><kbd id="bossActionKey"></kbd>
@@ -230,8 +230,7 @@
           <p class="brief-stars" id="levelBriefStars"></p>
           <p id="levelBriefTip" aria-live="polite"></p>
           <button class="primary-btn" id="levelStartBtn" type="button"><span id="levelStartTitle">起飞</span> <span class="btn-key">SPACE</span></button>
-          <button class="ghost-btn replay-route" id="replayRoute" type="button" hidden>重飞 60 秒航线</button>
-          <p class="star-guide">大金币计 5 枚，紫环金币需跳起拾取。通关得一星，收集达到 70% 得两星、90% 得三星。</p>
+          <p class="star-guide" id="starGuide">大金币计 5 枚，紫环金币需跳起拾取。通关得一星，收集达到 70% 得两星、90% 得三星。</p>
         </aside>
       </div>
     </section>
@@ -274,12 +273,11 @@
         <details class="settings-option" name="settings-options">
           <summary>跑不过关卡请点击这里</summary>
           <div class="settings-guide">
-            <p>开发者模式适用于第 <strong>5、10、15、20 关</strong>。在选关界面选中对应关卡，或在起飞、飞行中，依次按下方向键进入 Boss 练习。</p>
+            <p>在选关界面选中第 <strong>5、10、15、20 关</strong>，依次按下方向键进入 Boss 练习。正式挑战可直接点击「挑战 Boss」。</p>
             <div class="settings-sequence" role="group" aria-label="上上、下下、左右、左右">
               <kbd>↑</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd><kbd>←</kbd><kbd>→</kbd>
             </div>
             <p>键盘也可以按 <strong>W W S S A D A D</strong>。</p>
-            <p>触屏飞行时，依次点两次飞跃、两次雷电防御，再点左、右、左、右，也可以按同样的方向滑动。</p>
           </div>
         </details>
       </div>
@@ -301,7 +299,7 @@
 
 <div class="screen hidden" id="gameoverScreen">
   <div class="modal-card">
-    <h2 class="modal-title" id="resultTitle">航程结束</h2>
+    <h2 class="modal-title" id="resultTitle">坠机</h2>
     <p class="modal-desc" id="crashReason">飞鱼号撞上了障碍。</p>
     <p class="result-stars hidden" id="resultStars"></p>
     <div class="result-grid">
@@ -313,11 +311,11 @@
         <span>本次航程</span>
         <strong id="finalDistance">0<em>m</em></strong>
       </div>
-      <div class="result coins">
+      <div class="result coins" id="resultCoinsCard">
         <span>本次金币</span>
         <strong id="finalCoins">0<em>枚</em></strong>
       </div>
-      <div class="result best">
+      <div class="result best" id="resultExtraCard">
         <span id="resultExtraLabel">最佳纪录</span>
         <strong id="finalBest">0<em>m</em></strong>
       </div>
@@ -330,12 +328,29 @@
   </div>
 </div>
 
+<dialog class="story-dialog" id="storyDialog" aria-label="关卡剧情">
+  <div class="story-stage" aria-hidden="true">
+    <canvas class="story-scenery"></canvas>
+    <div class="story-portraits">
+      <img class="story-portrait" data-side="left" alt="">
+      <img class="story-portrait" data-side="right" alt="">
+    </div>
+  </div>
+  <div class="story-caption">
+    <div class="story-dialogue" role="status" aria-atomic="true">
+      <strong class="story-speaker"></strong>
+      <p class="story-line"></p>
+    </div>
+    <button type="button" class="story-next" aria-keyshortcuts="Space" autofocus>继续 <kbd>空格</kbd></button>
+  </div>
+</dialog>
+
 <dialog class="encounter-guide" id="encounterGuide" aria-labelledby="encounterTitle" aria-describedby="encounterText">
   <h2 id="encounterTitle"></h2>
   <canvas id="encounterArt" width="640" height="250" role="img"></canvas>
   <p id="encounterText"></p>
   <form method="dialog">
-    <button class="primary-btn" type="submit" autofocus>继续飞行</button>
+    <button class="primary-btn" type="submit" autofocus>继续</button>
   </form>
 </dialog>
 

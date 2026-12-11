@@ -32,7 +32,7 @@ export function getLevel(number) {
   const smallCoins = 45 + Math.round(75 * progress);
   return {
     ...profile, number, name: '第 ' + number + ' 关',
-    highClouds: number >= 2, birds: number >= 3, lightning: number >= 5,
+    highClouds: number >= 2, birds: number >= 3, lightning: number >= 4,
     coins: bigCoins * 5 + smallCoins,
     bigCoins,
     highCoins: 6 + Math.round(6 * progress),

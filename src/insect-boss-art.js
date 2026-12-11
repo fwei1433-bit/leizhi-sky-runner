@@ -172,10 +172,7 @@ function drawBody(ctx, tier, open) {
   line(ctx, [-5,28, 0,32, 5,28], '#b18570', 1);
 }
 
-function slashPose(boss, progress) {
-  if (boss.insect.attackLane === boss.insect.headLane) {
-    return [lerp(0.52, 0.66, progress), lerp(0.20, 0.34, progress)];
-  }
+function slashPose(progress) {
   return [lerp(0.57, 0.74, progress), lerp(-1.04, -0.93, progress)];
 }
 
@@ -184,15 +181,16 @@ function limbs(boss, side, time) {
   const selected = side === boss.insect.side;
   const hover = Math.sin(boss.time * 7 + side * 0.7) * 0.045;
   switch (boss.phase) {
+    case 'insectRage':
     case 'insectAnger': {
       const lift = easeOutCubic(Math.min(1, p * 3));
       return [lerp(-0.10, -1.30, lift) + hover * 3, lerp(-0.10, -0.78, lift)];
     }
     case 'insectApproach': return [-1.30 * (1 - p * 0.88) + hover, lerp(-0.78, -0.10, p)];
     case 'insectLift': return selected ? [-0.11 - Math.min(1, p * 2.1) * 1.19, -0.28 - p * 0.38] : [p * 0.30, p * 0.19];
-    case 'insectSlash': return selected ? slashPose(boss, p) : [-0.18, 0.02];
+    case 'insectSlash': return selected ? slashPose(p) : [-0.18, 0.02];
     case 'insectClawRecover': {
-      const [tilt, wrist] = selected ? slashPose(boss, 1) : [-0.18, 0.02];
+      const [tilt, wrist] = selected ? slashPose(1) : [-0.18, 0.02];
       const settle = easeOutCubic(p);
       return [lerp(tilt, hover, settle), lerp(wrist, -0.09 + hover, settle)];
     }
@@ -277,7 +275,12 @@ function drawBug(ctx, boss, bug, project) {
   ctx.save();
   ctx.translate(point.x, point.y);
   ctx.scale(scale, scale);
-  const flutter = 0.65 + Math.sin(boss.time * 53 + bug.seed * 5) * 0.28;
+  if (bug.fast) {
+    line(ctx, [-9,-25,-8,-14,-6,-9], '#aee9ffba', 1.4);
+    line(ctx, [8,-32,7,-18,6,-11], '#e1f5ffa3', 1.5);
+    line(ctx, [2,-27,1,-14], '#8ac5f675', 0.9);
+  }
+  const flutter = 0.65 + Math.sin(boss.time * (bug.fast ? 71 : 53) + bug.seed * 5) * 0.28;
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.scale(side, 1);
@@ -338,26 +341,65 @@ function drawBursts(ctx, boss, project, crashTime) {
   }
 }
 
-function drawClawWarning(ctx, boss, project) {
-  const x = LANE_CENTERS[boss.insect.attackLane];
-  const progress = clamp(boss.age / boss.duration, 0, 1);
+const ANGER_MARKS = [[-70, -39], [83, -35], [-39, -70], [44, -73],
+  [-108, -5], [108, -1], [-75, 35], [74, 37], [11, -62]];
+
+function drawAngerMark(ctx, x, y, radius, tilt) {
   ctx.save();
-  ctx.beginPath();
-  for (let step = 0; step < 32; step++) {
-    const angle = step * TAU / 32;
-    const point = project(x + Math.cos(angle) * LANE_WIDTH * 0.43, 0.06, 0.7 + Math.sin(angle) * 3);
-    if (step === 0) ctx.moveTo(point.x, point.y);
-    else ctx.lineTo(point.x, point.y);
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  ctx.scale(radius, radius);
+  ctx.lineCap = 'round';
+  for (let quarter = 0; quarter < 4; quarter++) {
+    ctx.beginPath();
+    ctx.moveTo(0.22, -0.76);
+    ctx.bezierCurveTo(0.18, -0.40, 0.32, -0.20, 0.73, -0.27);
+    ctx.lineWidth = 0.37;
+    ctx.strokeStyle = '#791c29';
+    ctx.stroke();
+    ctx.lineWidth = 0.22;
+    ctx.strokeStyle = '#ff5949';
+    ctx.stroke();
+    ctx.rotate(Math.PI / 2);
   }
-  ctx.closePath();
-  ctx.fillStyle = `rgba(255, 58, 78, ${lerp(0.10, 0.22, progress)})`;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(94, 21, 55, 0.45)';
-  ctx.lineWidth = 4.5;
-  ctx.stroke();
-  ctx.strokeStyle = `rgba(255, 83, 102, ${lerp(0.8, 1, progress)})`;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
+  ctx.restore();
+}
+
+function drawAnger(ctx, boss, point, unit, time) {
+  const raging = boss.phase === 'insectRage';
+  const switching = boss.phase === 'insectAnger';
+  const sinceHit = time - boss.insect.angerAt;
+  const count = raging ? ANGER_MARKS.length : switching ? 3 : sinceHit < 0.38 ? 1 : 0;
+  if (!count) return;
+  ctx.save();
+  if (!raging && !switching) ctx.globalAlpha = 1 - sinceHit / 0.38;
+  const size = clamp(unit * 0.92, 0.55, 2.1);
+  for (let i = 0; i < count; i++) {
+    const [x, y] = ANGER_MARKS[i];
+    const oscillation = time * 40 + i * 2.1;
+    const pulse = 1 + Math.sin(time * 16 + i * 1.6) * 0.17;
+    drawAngerMark(ctx, point.x + x * size + Math.sin(oscillation) * 2.2,
+      point.y + y * size + Math.cos(oscillation * 0.89) * 2.7,
+      clamp((i % 3 === 0 ? 15 : 11) * size * pulse, 8, 33), Math.sin(oscillation) * 0.18);
+  }
+  if (raging) {
+    const label = 'BOSS心动值上升';
+    const font = clamp(unit * 13, 16, 27);
+    const y = Math.max(113, point.y - size * 103);
+    ctx.font = `800 ${font}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const width = ctx.measureText(label).width + 24;
+    ctx.beginPath();
+    ctx.roundRect(point.x - width / 2, y - (font + 12) / 2, width, font + 12, 9);
+    ctx.fillStyle = '#411a2be8';
+    ctx.fill();
+    ctx.strokeStyle = '#fb7c6e';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#fff1e7';
+    ctx.fillText(label, point.x, y);
+  }
   ctx.restore();
 }
 
@@ -413,7 +455,7 @@ export function createInsectArt(ctx, project) {
     const stunned = boss.phase === 'insectStun';
     const coil = boss.phase === 'insectRamCoil';
     const ram = boss.phase === 'insectRam';
-    const angry = boss.phase === 'insectAnger';
+    const angry = boss.phase === 'insectAnger' || boss.phase === 'insectRage';
     const slash = boss.phase === 'insectSlash';
     const hitAge = time - boss.insect.strikeAt;
     const parryAge = time - boss.insect.parryAt;
@@ -442,7 +484,13 @@ export function createInsectArt(ctx, project) {
     if (stunned) drawStun(sprite, time);
     sprite.restore();
 
-    if (boss.phase === 'insectLift') drawClawWarning(ctx, boss, project);
+    if (tier) {
+      sprite.save();
+      sprite.globalCompositeOperation = 'source-atop';
+      sprite.fillStyle = '#ed302f54';
+      sprite.fillRect(0, 0, SPRITE_WIDTH, SPRITE_HEIGHT);
+      sprite.restore();
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     if (falling) ctx.globalAlpha = 1 - clamp(boss.age / boss.duration, 0, 1);
@@ -459,6 +507,7 @@ export function createInsectArt(ctx, project) {
     ctx.drawImage(canvas, Math.round(p.x - ORIGIN_X * unit), Math.round(p.y - ORIGIN_Y * unit),
       SPRITE_WIDTH * unit, SPRITE_HEIGHT * unit);
     ctx.restore();
+    drawAnger(ctx, boss, p, unit, time);
     for (let i = boss.insect.bugs.length - 1; i >= 0; i--) drawBug(ctx, boss, boss.insect.bugs[i], project);
     drawRift(ctx, boss, project, crashTime);
     drawBursts(ctx, boss, project, crashTime);

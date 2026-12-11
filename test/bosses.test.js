@@ -121,7 +121,7 @@ test('laser opens with readable alternating lanes, then varies the mask and slow
   assert.ok(new Set(pulses.map(mask => mask.join(','))).size > 2);
   assert.equal(collisions, 1);
   assert.equal(boss.phase, 'vulnerable');
-  assert.match(bossPrompt(boss, player).text, /从侧面追近/);
+  assert.equal(bossPrompt(boss, player).key, undefined);
   assert.equal(bossAction(boss, player), null);
 });
 

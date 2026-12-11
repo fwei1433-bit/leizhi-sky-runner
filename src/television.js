@@ -2,6 +2,7 @@ import { LANE_CENTERS, LANE_COUNT, LANE_WIDTH, LOW_CLEAR_HEIGHT } from './config
 import { lerp } from './math.js';
 
 export const TV_SHATTER_TIME = 0.58;
+export const TV_STUN_TAPS = 5;
 
 export function televisionInReach(boss, player) {
   return Math.hypot((boss.x - player.x) / 4, boss.z / 5.4) <= 1;
@@ -19,7 +20,7 @@ export function shatterTelevisionObjects(boss) {
 
 export function televisionTap(boss) {
   if (boss?.phase !== 'tvStun' || boss.age >= boss.duration) return false;
-  if (++boss.tvTaps < boss.tvRequired) return true;
+  if (++boss.tvTaps < TV_STUN_TAPS) return true;
   boss.tvEscapes++;
   boss.tvCleared = true;
   boss.age = boss.duration;
@@ -94,7 +95,6 @@ export function advanceTelevision(boss, dt, player, previousX, speed, phase, fin
   } else if (boss.phase === 'tvSignal' && boss.age >= boss.duration) {
     boss.tvTaps = 0;
     boss.tvCleared = false;
-    boss.tvRequired = 8 + (boss.maxHp - boss.hp);
     phase(boss, 'tvStun', 2.7);
     return result ?? 'tvStun';
   } else if (stunned && boss.age >= boss.duration) {
