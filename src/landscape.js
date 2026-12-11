@@ -1,5 +1,6 @@
 import { CHUNK, GROUND } from './geography.js';
 import { clamp } from './math.js';
+import { colorCss, mixRgb, relight } from './scene-lighting.js';
 
 const STEP = CHUNK / 3;
 const FAR_ROWS = 13;
@@ -11,8 +12,6 @@ export function createFallbackLand(game, project) {
   let geography;
   let refreshedAt = -Infinity;
   let previousState;
-  let palette;
-  let lastWeather = -1;
 
   function heightRow(index) {
     if (!heights.has(index)) heights.set(index, new Map());
@@ -31,7 +30,7 @@ export function createFallbackLand(game, project) {
     return projected;
   }
 
-  function redraw(panorama) {
+  function redraw(panorama, lighting) {
     const near = Math.floor((game.distance - 8) / STEP);
     const far = near + FAR_ROWS;
     const horizonScale = project(0, GROUND, (far + 1) * STEP - game.distance).s;
@@ -39,12 +38,14 @@ export function createFallbackLand(game, project) {
     painter.setTransform(canvas.width / game.W, 0, 0, canvas.height / game.H, 0, 0);
     painter.clearRect(0, 0, game.W, game.H);
 
-    const weather = Math.round((game.weather?.blend ?? 0) * 16);
-    if (weather !== lastWeather) {
-      const hue = 84 + weather * 184 / 16;
-      palette = Array.from({ length: 51 }, (_, i) => 'hsl(' + hue + ' 15% ' + (i + 24) + '%)');
-      lastWeather = weather;
-    }
+    const palette = Array.from({ length: 51 }, (_, i) => {
+      const lightness = (i + 24) / 100;
+      const value = lightness * 255;
+      const chroma = 0.15 * Math.min(lightness, 1 - lightness) * 255;
+      const day = [value + chroma * 0.2, value + chroma, value - chroma];
+      const rain = [value * 0.69 + 2, value * 0.64 - 2, value * 0.76 + 7];
+      return colorCss(mixRgb(relight(day, lighting.clear), rain, lighting.storm));
+    });
 
     let back = projectRow(far + 1, width);
     for (let row = far; row >= near; row--) {
@@ -64,7 +65,7 @@ export function createFallbackLand(game, project) {
         }
         painter.globalAlpha = alpha;
         const relief = (a.y + b.y - c.y - d.y) / Math.max(1, a.s * STEP);
-        painter.fillStyle = palette[clamp(Math.round(20 + relief * 16 - weather * 19 / 16), 0, 50)];
+        painter.fillStyle = palette[clamp(Math.round(20 + relief * 16 - lighting.storm * 12), 0, 50)];
         painter.beginPath();
         painter.moveTo(a.x, a.y);
         painter.lineTo(b.x, b.y);
@@ -80,7 +81,7 @@ export function createFallbackLand(game, project) {
     }
   }
 
-  return function draw(ctx, panorama) {
+  return function draw(ctx, panorama, lighting) {
     if (game.geography !== geography) {
       geography = game.geography;
       heights.clear();
@@ -95,7 +96,7 @@ export function createFallbackLand(game, project) {
       refreshedAt = -Infinity;
     }
     if (game.worldTime - refreshedAt >= 1 / 30 - 1e-6 || previousState !== game.state) {
-      redraw(panorama);
+      redraw(panorama, lighting);
       refreshedAt = game.worldTime;
       previousState = game.state;
     }

@@ -49,20 +49,17 @@ export function createPanorama(game, project) {
     ctx.drawImage(layer, offset, 0, width, layer.height, -16, -24, drawWidth, drawHeight);
   }
 
-  return function draw(ctx) {
-    const clear = 1 - (game.weather?.blend ?? 0);
+  return function draw(ctx, lighting) {
+    const clear = 1 - lighting.storm;
     if (clear <= 0) return null;
     const horizon = project(0, GROUND, 190).y;
     const height = clamp(horizon + game.H * 0.005, game.H * 0.21, game.H * 0.43);
-    const clock = game.runSeconds / 90;
-    const index = game.level ? (game.level.number <= 6 ? 0 : game.level.number <= 14 ? 1 : 2) : Math.floor(clock) % 3;
-    const current = prepareLayer(index);
+    const current = prepareLayer(lighting.index);
     if (!current) return null;
-    const blend = game.level ? 0 : clamp((clock % 1 - 0.91) / 0.09, 0, 1);
-    const next = blend ? prepareLayer((index + 1) % 3) : null;
+    const next = lighting.blend ? prepareLayer(lighting.next) : null;
     ctx.save();
     drawLayer(ctx, current, height, clear);
-    if (next) drawLayer(ctx, next, height, clear * blend);
+    if (next) drawLayer(ctx, next, height, clear * lighting.blend);
     ctx.restore();
     return { opacity: clear, bottom: height };
   };

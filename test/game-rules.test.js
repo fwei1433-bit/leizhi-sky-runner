@@ -10,7 +10,7 @@ import { getLevel, flightSpeed, levelDistance, levelStars } from '../src/levels.
 import { coinPickupFraction } from '../src/coins.js';
 import { LEVEL_ROUTE, projectMapPoint } from '../src/level-map.js';
 import { createWeather, warningPulse } from '../src/weather.js';
-import { activateField, chargeCountdown, chargeStrength, fieldStatus, resolveCharge, scheduleCharge } from '../src/lightning.js';
+import { activateField, chargeCountdown, chargeStrength, fieldStatus, resolveCharge, scheduleCharge, FIELD_TIME } from '../src/lightning.js';
 import { BOSSES } from '../src/bosses.js';
 
 function seededRandom(seed) {
@@ -276,6 +276,37 @@ test('storms telegraph two damaging strikes closer together than lightning repai
   const firstStorm = createWeather(getLevel(4), seededRandom(5), 60);
   for (let now = 0; now < 60 && !firstStorm.charge; now += 0.25) firstStorm.update(now, 0.25);
   assert.ok(firstStorm.charge);
+});
+
+test('successive strikes in a storm vary in timing and leave the next shield window clear', () => {
+  const dt = 1 / 60;
+  for (const profile of [...Object.values(DIFFICULTIES), getLevel(4), getLevel(19)]) {
+    const weather = createWeather(profile, seededRandom(91));
+    const gaps = [];
+    let previousStrike;
+    let field = null;
+    for (let frame = 0; frame < 180 * 60; frame++) {
+      const now = frame * dt;
+      weather.update(now, dt);
+      if (!weather.stormy) previousStrike = undefined;
+      const charge = weather.charge;
+      if (!charge || charge.result || now < charge.strikeAt) continue;
+
+      const strikeAt = charge.strikeAt;
+      if (previousStrike !== undefined) {
+        gaps.push(strikeAt - previousStrike);
+        assert.equal(fieldStatus(field, strikeAt - FIELD_TIME).phase, 'ready');
+      }
+      // Use the shield as late as possible so the next cooldown ends at its latest.
+      field = activateField(field, strikeAt);
+      assert.equal(resolveCharge(charge, now, field), 'blocked');
+      previousStrike = strikeAt;
+    }
+    assert.ok(gaps.length >= 3, profile.name);
+    assert.ok(Math.min(...gaps) >= 4.5 - 1e-9, profile.name);
+    assert.ok(Math.max(...gaps) <= 6 + dt + 1e-9, profile.name);
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) >= 0.5, profile.name);
+  }
 });
 
 test('field lasts 1.2 s and recharges for 2 s after expiring', () => {

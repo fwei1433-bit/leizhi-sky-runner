@@ -37,6 +37,9 @@ const FRAGMENT = `
   uniform vec2 uTile;
   uniform float uTerrain;
   uniform float uStorm;
+  uniform float uLightOriginal;
+  uniform vec3 uLightShadow;
+  uniform vec3 uLightRange;
   uniform vec3 uPanorama;
   varying vec3 vSurface;
   varying vec3 vLocal;
@@ -82,6 +85,9 @@ const FRAGMENT = `
     float paintedSky = smoothstep(uPanorama.y, uPanorama.y + uPanorama.z, gl_FragCoord.y);
     opacity *= 1.0 - uPanorama.x * paintedSky * smoothstep(105.0, 220.0, vDepth);
     color = mix(color * mix(vec3(1.0), vec3(0.60, 0.43, 0.69), uStorm), air, haze);
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    vec3 lit = uLightOriginal * color + uLightShadow + uLightRange * luma;
+    color = mix(lit, color, uStorm);
     gl_FragColor = vec4(color, opacity);
   }
 `;
@@ -161,7 +167,7 @@ export function createLandRenderer(game, camera) {
   function setup() {
     const program = makeProgram(gl);
     const uniforms = Object.fromEntries(
-      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm', 'Panorama']
+      ['Relative', 'Tile', 'Camera', 'Focal', 'Offset', 'Land', 'Terrain', 'Storm', 'Panorama', 'LightOriginal', 'LightShadow', 'LightRange']
         .map(name => [name, gl.getUniformLocation(program, 'u' + name)])
     );
     const indices = terrainIndices();
@@ -219,7 +225,7 @@ export function createLandRenderer(game, camera) {
     gl.vertexAttribPointer(state.surface, 3, gl.FLOAT, false, STRIDE, 12);
   }
 
-  function render(ctx, panorama) {
+  function render(ctx, panorama, { clear, storm }) {
     if (gl.isContextLost()) return false;
     const smooth = game.graphicsMode === 'smooth';
     const ratio = Math.min(1, (smooth ? 720 : 1040) / game.W, (smooth ? 440 : 640) / game.H);
@@ -244,7 +250,10 @@ export function createLandRenderer(game, camera) {
     gl.uniform2f(uniforms.Focal, 2 * game.focal / game.W, 2 * game.focal / game.H);
     gl.uniform2f(uniforms.Offset, 2 * game.viewOffsetX / game.W, 2 * (view.horizon - game.viewHorizon) / game.H);
     gl.uniform3f(uniforms.Camera, view.height, view.cos, view.sin);
-    gl.uniform1f(uniforms.Storm, game.weather?.blend ?? 0);
+    gl.uniform1f(uniforms.Storm, storm);
+    gl.uniform1f(uniforms.LightOriginal, clear.original);
+    gl.uniform3fv(uniforms.LightShadow, clear.shadow.map(channel => channel / 255));
+    gl.uniform3fv(uniforms.LightRange, clear.range.map(channel => channel / 255));
     const skyline = panorama ? h * (1 - panorama.bottom / game.H) : h;
     gl.uniform3f(uniforms.Panorama, panorama?.opacity ?? 0, skyline, h * 0.06);
     gl.uniform1i(uniforms.Land, 0);

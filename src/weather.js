@@ -1,10 +1,15 @@
 import { clamp, lerp, damp } from './math.js';
-import { chargeCountdown, scheduleCharge, WARNING_TIME } from './lightning.js';
+import { chargeCountdown, scheduleCharge, WARNING_TIME, FIELD_TIME, RECHARGE_TIME } from './lightning.js';
+
+// Even a last-second block must leave the full activation window for the next strike.
+const MIN_STRIKE_GAP = FIELD_TIME + RECHARGE_TIME + FIELD_TIME + 0.1;
 
 export function createWeather(profile, random = Math.random, deadline = Infinity) {
   const intensity = clamp(profile.severity / 1.28, 0, 1);
   const gap = lerp(20, 7, intensity);
   const span = lerp(10, 19, intensity);
+  const minStrikeGap = MIN_STRIKE_GAP + lerp(0.4, 0, intensity);
+  const strikeGapVariation = lerp(1.1, 1.2, intensity);
   let nextStart = profile.lightning === false ? Infinity : profile.stormStart + random() * 2;
   let nextStrike = Infinity;
   let nextFlash = Infinity;
@@ -23,9 +28,10 @@ export function createWeather(profile, random = Math.random, deadline = Infinity
         weather.charge = null;
         weather.flash = null;
       }
-      if (weather.stormy && now >= nextStrike - WARNING_TIME && nextStrike < weather.endsAt) {
-        weather.charge = scheduleCharge(nextStrike - WARNING_TIME, 0);
-        nextStrike += lerp(4.03, 3.42, intensity) + random() * 0.09;
+      if (weather.stormy && (!weather.charge || weather.charge.result) &&
+          now >= nextStrike - WARNING_TIME && now + WARNING_TIME < weather.endsAt) {
+        weather.charge = scheduleCharge(now, 0);
+        nextStrike = weather.charge.strikeAt + minStrikeGap + random() * strikeGapVariation;
       }
       if (weather.stormy && now >= nextFlash) {
         weather.flash = { startedAt: now, x: lerp(0.10, 0.87, random()), seed: random() * 1000 };
