@@ -1,7 +1,6 @@
 import { STATE } from './config.js';
-import { BOSSES } from './bosses.js';
 
-const BOSS_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'right', 'left', 'right'];
+const DEVELOPER_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'right', 'left', 'right'];
 const DIRECTIONS = {
   ArrowUp: 'jump', KeyW: 'jump', ArrowDown: 'defend', KeyS: 'defend',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'
@@ -9,22 +8,25 @@ const DIRECTIONS = {
 
 export function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+  const { beginRun, restartResult, advanceToNextLevel, startDeveloperMode, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   const entered = [];
-  let previousLevel;
+  let previousTarget;
 
-  function checkBossSequence(direction) {
+  function checkDeveloperSequence(direction) {
     const selecting = game.state === STATE.READY && game.menuView === 'levels';
-    const level = selecting ? game.selectedLevel : undefined;
-    if (!direction || level !== previousLevel) entered.length = 0;
-    previousLevel = level;
-    if (!direction || !BOSSES[level]) return false;
+    const onCourse = game.level && game.track && !game.fastClear &&
+      (game.state === STATE.TAKEOFF || game.state === STATE.PLAYING);
+    const target = selecting ? game.selectedLevel : onCourse ? game.track : null;
+    if (!direction || target !== previousTarget) entered.length = 0;
+    previousTarget = target;
+    if (!direction || !target) return false;
     entered.push(direction);
-    if (entered.length > BOSS_SEQUENCE.length) entered.shift();
-    if (entered.length !== BOSS_SEQUENCE.length || !BOSS_SEQUENCE.every((key, index) => key === entered[index])) return false;
+    if (entered.length > DEVELOPER_SEQUENCE.length) entered.shift();
+    if (entered.length !== DEVELOPER_SEQUENCE.length ||
+        !DEVELOPER_SEQUENCE.every((key, index) => key === entered[index])) return false;
     entered.length = 0;
-    startDeveloperBoss();
+    startDeveloperMode();
     return true;
   }
 
@@ -36,10 +38,17 @@ export function bindInput(game, canvas, dom, audio, controls) {
   }
 
   function pressDirection(direction) {
-    if (!checkBossSequence(direction)) flyDirection(direction);
+    if (!checkDeveloperSequence(direction)) flyDirection(direction);
   }
 
   window.addEventListener('keydown', (e) => {
+    const code = e.code;
+    const key = e.key.toLowerCase();
+    const direction = DIRECTIONS[code] ?? (key === 's' ? 'defend' : undefined);
+    if (!e.repeat && checkDeveloperSequence(direction)) {
+      e.preventDefault();
+      return;
+    }
     if (dom.storyDialog.open || dom.encounterGuide.open) return;
     if (game.state === STATE.OVER && e.code === 'Space') {
       e.preventDefault();
@@ -51,9 +60,6 @@ export function bindInput(game, canvas, dom, audio, controls) {
       if (!e.repeat) consumeStunInput();
       return;
     }
-    const code = e.code;
-    const key = e.key.toLowerCase();
-    const direction = DIRECTIONS[code] ?? (key === 's' ? 'defend' : undefined);
     const nativeButton = e.target instanceof HTMLButtonElement &&
       (code === 'Space' || code === 'Enter' || code === 'NumpadEnter');
     if (nativeButton && (game.state !== STATE.PLAYING || [dom.defenseBtn, dom.muteBtn, dom.bossAction].includes(e.target))) return;
@@ -61,10 +67,6 @@ export function bindInput(game, canvas, dom, audio, controls) {
       e.preventDefault();
     }
     if (e.repeat) return;
-    if (checkBossSequence(direction)) {
-      e.preventDefault();
-      return;
-    }
 
     if (key === 'm') {
       toggleMute();

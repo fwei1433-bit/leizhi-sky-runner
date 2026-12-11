@@ -269,9 +269,15 @@ export function createEncounterGuides(game, dom) {
     complete();
   }
 
+  function cancel() {
+    if (!active) return;
+    active = null;
+    dialog.close();
+  }
+
   dialog.addEventListener('submit', dismiss);
   dialog.addEventListener('cancel', dismiss);
   dialog.addEventListener('close', complete);
 
-  return show;
+  return { show, cancel };
 }

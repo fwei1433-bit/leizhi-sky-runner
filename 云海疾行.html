@@ -1190,11 +1190,11 @@ body:has(.story-dialog[open]) :is(.hud,.boss-hud,.boss-action,.mobile-controls,.
         <details class="settings-option" name="settings-options">
           <summary>跑不过关卡请点击这里</summary>
           <div class="settings-guide">
-            <p>在选关界面选中第 <strong>5、10、15、20 关</strong>，依次按下方向键进入 Boss 练习。正式挑战可直接点击「挑战 Boss」。</p>
+            <p>在选关界面选中跑酷关卡，或在跑酷途中，依次按下方向键开启开发者冲刺。直升机将无视障碍，<strong>3 秒内通关</strong>。刷新页面恢复正常飞行。</p>
             <div class="settings-sequence" role="group" aria-label="上上、下下、左右、左右">
               <kbd>↑</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd><kbd>←</kbd><kbd>→</kbd>
             </div>
-            <p>键盘也可以按 <strong>W W S S A D A D</strong>。</p>
+            <p>键盘也可以按 <strong>W W S S A D A D</strong>。选中第 5、10、15、20 关时，这组按键会进入 Boss 练习。</p>
           </div>
         </details>
       </div>
@@ -1293,6 +1293,7 @@ const GRAVITY = 23.5;
 const LOW_CLEAR_HEIGHT = 0.82;
 const HIGH_CLEAR_HEIGHT = 1.42;
 const LEVEL_SECONDS = 60;
+const FAST_CLEAR_SECONDS = 2.4;
 const LEVEL_COUNT = 20;
 const RECOVERY_TIME = 4.2;
 const INVULN_TIME = 1.05;
@@ -1349,7 +1350,7 @@ const STATE = Object.freeze({
   CRASHING: 'crashing',
   OVER: 'over'
 });
-return { LANE_COUNT, LANE_WIDTH, TRACK_HALF, LANE_CENTERS, CAM_DIST, PITCH, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE, RENDER_Z, VIEW_AHEAD, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, LEVEL_SECONDS, LEVEL_COUNT, RECOVERY_TIME, INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, ROTOR_START_TIME, TAKEOFF_TIME, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, DIFFICULTIES, DEFAULT_DIFFICULTY, STATE };
+return { LANE_COUNT, LANE_WIDTH, TRACK_HALF, LANE_CENTERS, CAM_DIST, PITCH, ROW_GAP, BIRD_ENTRY_DISTANCE, BIRD_ATTACK_DISTANCE, RENDER_Z, VIEW_AHEAD, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, LEVEL_SECONDS, FAST_CLEAR_SECONDS, LEVEL_COUNT, RECOVERY_TIME, INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, ROTOR_START_TIME, TAKEOFF_TIME, TAKEOFF_HEIGHT, CRASH_DIVE_TIME, DIFFICULTIES, DEFAULT_DIFFICULTY, STATE };
 })();
 
 modules["math.js"] = (() => {
@@ -3733,6 +3734,8 @@ function createSession() {
     levelProgress: [],
     boss: null,
     bossPractice: false,
+    fastClearEnabled: false,
+    fastClear: null,
     coinsCollected: 0,
     coinFlights: [],
     coinGain: 0,
@@ -5137,10 +5140,10 @@ function createHud(game, dom) {
 
   function updateHud(force = false) {
     const boss = game.boss;
-    setText(dom.distanceLabel, boss ? '交战时间' : game.level ? '剩余时间' : '航程');
+    setText(dom.distanceLabel, boss ? '交战时间' : game.fastClear ? '冲刺倒计时' : game.level ? '剩余时间' : '航程');
     setText(dom.distanceUnit, game.level ? 's' : 'm');
     setText(dom.distanceText, boss ? boss.time.toFixed(1) : game.level
-      ? Math.max(0, LEVEL_SECONDS - game.runSeconds).toFixed(1)
+      ? (game.fastClear?.remaining ?? Math.max(0, LEVEL_SECONDS - game.runSeconds)).toFixed(1)
       : game.runScore.toLocaleString('en-US'));
     dom.coinCard.hidden = Boolean(boss);
     setText(dom.coinText, game.coinsCollected.toLocaleString('en-US'));
@@ -11246,9 +11249,8 @@ return { createWardrobe };
 
 modules["input.js"] = (() => {
 const { STATE } = modules["config.js"];
-const { BOSSES } = modules["bosses.js"];
 
-const BOSS_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'right', 'left', 'right'];
+const DEVELOPER_SEQUENCE = ['jump', 'jump', 'defend', 'defend', 'left', 'right', 'left', 'right'];
 const DIRECTIONS = {
   ArrowUp: 'jump', KeyW: 'jump', ArrowDown: 'defend', KeyS: 'defend',
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'
@@ -11256,22 +11258,25 @@ const DIRECTIONS = {
 
 function bindInput(game, canvas, dom, audio, controls) {
   const { sound, toggleMute } = audio;
-  const { beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+  const { beginRun, restartResult, advanceToNextLevel, startDeveloperMode, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame } = controls;
   const entered = [];
-  let previousLevel;
+  let previousTarget;
 
-  function checkBossSequence(direction) {
+  function checkDeveloperSequence(direction) {
     const selecting = game.state === STATE.READY && game.menuView === 'levels';
-    const level = selecting ? game.selectedLevel : undefined;
-    if (!direction || level !== previousLevel) entered.length = 0;
-    previousLevel = level;
-    if (!direction || !BOSSES[level]) return false;
+    const onCourse = game.level && game.track && !game.fastClear &&
+      (game.state === STATE.TAKEOFF || game.state === STATE.PLAYING);
+    const target = selecting ? game.selectedLevel : onCourse ? game.track : null;
+    if (!direction || target !== previousTarget) entered.length = 0;
+    previousTarget = target;
+    if (!direction || !target) return false;
     entered.push(direction);
-    if (entered.length > BOSS_SEQUENCE.length) entered.shift();
-    if (entered.length !== BOSS_SEQUENCE.length || !BOSS_SEQUENCE.every((key, index) => key === entered[index])) return false;
+    if (entered.length > DEVELOPER_SEQUENCE.length) entered.shift();
+    if (entered.length !== DEVELOPER_SEQUENCE.length ||
+        !DEVELOPER_SEQUENCE.every((key, index) => key === entered[index])) return false;
     entered.length = 0;
-    startDeveloperBoss();
+    startDeveloperMode();
     return true;
   }
 
@@ -11283,10 +11288,17 @@ function bindInput(game, canvas, dom, audio, controls) {
   }
 
   function pressDirection(direction) {
-    if (!checkBossSequence(direction)) flyDirection(direction);
+    if (!checkDeveloperSequence(direction)) flyDirection(direction);
   }
 
   window.addEventListener('keydown', (e) => {
+    const code = e.code;
+    const key = e.key.toLowerCase();
+    const direction = DIRECTIONS[code] ?? (key === 's' ? 'defend' : undefined);
+    if (!e.repeat && checkDeveloperSequence(direction)) {
+      e.preventDefault();
+      return;
+    }
     if (dom.storyDialog.open || dom.encounterGuide.open) return;
     if (game.state === STATE.OVER && e.code === 'Space') {
       e.preventDefault();
@@ -11298,9 +11310,6 @@ function bindInput(game, canvas, dom, audio, controls) {
       if (!e.repeat) consumeStunInput();
       return;
     }
-    const code = e.code;
-    const key = e.key.toLowerCase();
-    const direction = DIRECTIONS[code] ?? (key === 's' ? 'defend' : undefined);
     const nativeButton = e.target instanceof HTMLButtonElement &&
       (code === 'Space' || code === 'Enter' || code === 'NumpadEnter');
     if (nativeButton && (game.state !== STATE.PLAYING || [dom.defenseBtn, dom.muteBtn, dom.bossAction].includes(e.target))) return;
@@ -11308,10 +11317,6 @@ function bindInput(game, canvas, dom, audio, controls) {
       e.preventDefault();
     }
     if (e.repeat) return;
-    if (checkBossSequence(direction)) {
-      e.preventDefault();
-      return;
-    }
 
     if (key === 'm') {
       toggleMute();
@@ -11721,11 +11726,17 @@ function createEncounterGuides(game, dom) {
     complete();
   }
 
+  function cancel() {
+    if (!active) return;
+    active = null;
+    dialog.close();
+  }
+
   dialog.addEventListener('submit', dismiss);
   dialog.addEventListener('cancel', dismiss);
   dialog.addEventListener('close', complete);
 
-  return show;
+  return { show, cancel };
 }
 return { createEncounterGuides };
 })();
@@ -11879,16 +11890,22 @@ function createStory(dialog, gameCanvas, drawCloud, reducedMotion) {
 
   function advance() {
     if (!active || performance.now() < advanceAt) return;
-    clearTimeout(readyTimer);
     if (++active.index < active.sequence.lines.length) {
+      clearTimeout(readyTimer);
       showLine();
       return;
     }
     const onComplete = active.onComplete;
+    cancel();
+    onComplete();
+  }
+
+  function cancel() {
+    if (!active) return;
     active = null;
+    clearTimeout(readyTimer);
     cancelAnimationFrame(sceneryFrame);
     dialog.close();
-    onComplete();
   }
 
   next.addEventListener('click', advance);
@@ -11901,7 +11918,7 @@ function createStory(dialog, gameCanvas, drawCloud, reducedMotion) {
   dialog.addEventListener('cancel', event => event.preventDefault());
   window.addEventListener('resize', resizeScenery);
 
-  return function play(sequence, onComplete) {
+  function play(sequence, onComplete) {
     if (!sequence || active) return false;
     active = { sequence, onComplete, index: 0, startedAt: performance.now() };
     dialog.dataset.scene = sequence.scene;
@@ -11911,7 +11928,9 @@ function createStory(dialog, gameCanvas, drawCloud, reducedMotion) {
     resizeScenery();
     showLine();
     return true;
-  };
+  }
+
+  return { play, cancel };
 }
 return { FLIGHT_STORIES, LASER_BOSS_STORY, createStory };
 })();
@@ -11921,7 +11940,7 @@ const { televisionTap } = modules["television.js"];
 const { narrowInsectArena } = modules["insect-boss.js"];
 const { makeCrashPlume, advanceCrashPlume } = modules["crash-plume.js"];
 const { LANE_COUNT, LANE_WIDTH, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
-  INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
+  INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, FAST_CLEAR_SECONDS, LEVEL_COUNT,
   ROTOR_START_TIME, TAKEOFF_TIME, CRASH_DIVE_TIME, DIFFICULTIES, STATE } = modules["config.js"];
 const { clamp, lerp, damp, rand, easeInOutCubic, TAU } = modules["math.js"];
 const { createTrack, birdAt, birdDirection } = modules["track.js"];
@@ -11954,7 +11973,7 @@ const dom = getGameDom();
 const levelMap = createLevelMap(dom);
 const audio = createAudio(dom);
 const { sound, updateMuteButton } = audio;
-const showGuide = createEncounterGuides(game, dom);
+const { show: showGuide, cancel: cancelGuide } = createEncounterGuides(game, dom);
 const camera = createCamera(game, canvas, ctx);
 const { getPlayerScreen, laneCenter, project } = camera;
 const {
@@ -11968,7 +11987,7 @@ const { buildBackground, drawDecorativeCloud, render: renderScene } = createScen
 const renderHome = createHomeScene(game, ctx, drawDecorativeCloud);
 const wardrobe = createWardrobe(game, dom, paintShowcase);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const openStory = createStory(dom.storyDialog, canvas, drawDecorativeCloud, reducedMotion);
+const { play: openStory, cancel: cancelStory } = createStory(dom.storyDialog, canvas, drawDecorativeCloud, reducedMotion);
 const showcaseOrbit = createShowcaseOrbit();
 const cancelShowcaseDrag = bindShowcaseDrag(dom.aircraftGrip, showcaseOrbit, () => !reducedMotion.matches);
 let menuTime = 0;
@@ -12015,6 +12034,7 @@ function resetWorld(skipCourse = false) {
   game.speed = game.diff.baseSpeed;
   game.boss = null;
   game.bossPractice = false;
+  game.fastClear = null;
   game.track = skipCourse ? null : createTrack(game.diff, Math.random, game.level);
   game.rows = game.track ? game.track.advance(game.distance) : [];
   game.weather = createWeather(game.diff, Math.random, game.level ? LEVEL_SECONDS - 1.5 : Infinity);
@@ -12270,8 +12290,37 @@ function returnToMenu() {
   setMode(game.mode);
 }
 
-function startDeveloperBoss() {
-  beginRun({ practice: true });
+function startDeveloperMode() {
+  if (game.state === STATE.READY && Object.hasOwn(BOSSES, game.selectedLevel)) {
+    beginRun({ practice: true });
+    return;
+  }
+  game.fastClearEnabled = true;
+  if (game.state === STATE.READY) beginRun();
+  else startFastClear();
+}
+
+function startFastClear() {
+  const newFlight = game.state !== STATE.PLAYING;
+  const finish = levelDistance(game.level, LEVEL_SECONDS);
+  game.fastClear = { start: game.distance, finish, remaining: FAST_CLEAR_SECONDS };
+  cancelStory();
+  cancelGuide();
+  game.intro = null;
+  game.state = STATE.PLAYING;
+  game.speed = (finish - game.distance) / FAST_CLEAR_SECONDS;
+  game.rotorSpeed = 49;
+  game.weather.charge = null;
+  game.weather.flash = null;
+  game.lightningHit = 0;
+  game.bolts = [];
+  game.birdWarnings = [];
+  dom.restartFromPause.textContent = '重新起飞';
+  document.body.classList.add('is-playing');
+  if (newFlight) sound.playMusic(true);
+  game.lastT = performance.now();
+  updateLightningHud();
+  updateHud();
 }
 
 function restartResult() {
@@ -12302,6 +12351,10 @@ function beginRun({ retry = false, practice = false } = {}) {
   if (bossLevel) {
     game.bossPractice = practice || retryPractice;
     enterBoss(retry || game.bossPractice);
+    return;
+  }
+  if (game.level && game.fastClearEnabled) {
+    startFastClear();
     return;
   }
   game.state = STATE.TAKEOFF;
@@ -12940,7 +12993,21 @@ function updateBossFight(dt) {
   }
 }
 
-function update(dt) {
+function updateFastClear(dt, elapsed) {
+  const sprint = game.fastClear;
+  const step = Math.min(sprint.remaining, elapsed);
+  sprint.remaining -= step;
+  game.runSeconds += step;
+  game.prevDistance = game.distance;
+  game.distance = lerp(sprint.start, sprint.finish, 1 - sprint.remaining / FAST_CLEAR_SECONDS);
+  updatePlayer(dt);
+  game.rows = game.track.advance(game.distance);
+  updateParticles(dt);
+  if (sprint.remaining === 0) finishGameOver(true);
+  else updateHud();
+}
+
+function update(dt, elapsed = dt) {
   if (dom.storyDialog.open || dom.encounterGuide.open) return;
   game.worldTime += dt;
   sound.rotorSpeed(game.rotorSpeed);
@@ -12977,6 +13044,10 @@ function update(dt) {
   if (game.state !== STATE.PLAYING) return;
   if (game.boss) {
     updateBossFight(dt);
+    return;
+  }
+  if (game.fastClear) {
+    updateFastClear(dt, elapsed);
     return;
   }
 
@@ -13075,7 +13146,8 @@ function saveBest(value) {
 
 function frame(now) {
   const interval = now - game.lastT;
-  const dt = clamp(interval / 1000, 0, 0.05);
+  const elapsed = Math.max(0, interval / 1000);
+  const dt = Math.min(elapsed, 0.05);
   game.lastT = now;
   if (game.state === STATE.READY) {
     const showingAircraft = ['home', 'settings', 'wardrobe'].includes(game.menuView);
@@ -13089,7 +13161,7 @@ function frame(now) {
   } else {
     const active = !dom.storyDialog.open && !dom.encounterGuide.open && game.state !== STATE.PAUSED &&
       (game.state !== STATE.OVER || game.particles.length > 0);
-    if (active) update(dt);
+    if (active) update(dt, elapsed);
     if (game.state === STATE.PLAYING && game.graphicsMode === 'standard') {
       slowFlightFrames = interval > 27 ? slowFlightFrames + 1 : Math.max(0, slowFlightFrames - 1);
       if (slowFlightFrames >= 16) game.graphicsMode = 'smooth';
@@ -13123,7 +13195,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+    beginRun, restartResult, advanceToNextLevel, startDeveloperMode, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;

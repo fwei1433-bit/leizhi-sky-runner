@@ -25,10 +25,10 @@ export function createHud(game, dom) {
 
   function updateHud(force = false) {
     const boss = game.boss;
-    setText(dom.distanceLabel, boss ? '交战时间' : game.level ? '剩余时间' : '航程');
+    setText(dom.distanceLabel, boss ? '交战时间' : game.fastClear ? '冲刺倒计时' : game.level ? '剩余时间' : '航程');
     setText(dom.distanceUnit, game.level ? 's' : 'm');
     setText(dom.distanceText, boss ? boss.time.toFixed(1) : game.level
-      ? Math.max(0, LEVEL_SECONDS - game.runSeconds).toFixed(1)
+      ? (game.fastClear?.remaining ?? Math.max(0, LEVEL_SECONDS - game.runSeconds)).toFixed(1)
       : game.runScore.toLocaleString('en-US'));
     dom.coinCard.hidden = Boolean(boss);
     setText(dom.coinText, game.coinsCollected.toLocaleString('en-US'));

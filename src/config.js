@@ -14,6 +14,7 @@ export const GRAVITY = 23.5;
 export const LOW_CLEAR_HEIGHT = 0.82;
 export const HIGH_CLEAR_HEIGHT = 1.42;
 export const LEVEL_SECONDS = 60;
+export const FAST_CLEAR_SECONDS = 2.4;
 export const LEVEL_COUNT = 20;
 export const RECOVERY_TIME = 4.2;
 export const INVULN_TIME = 1.05;

@@ -28,6 +28,8 @@ export function createSession() {
     levelProgress: [],
     boss: null,
     bossPractice: false,
+    fastClearEnabled: false,
+    fastClear: null,
     coinsCollected: 0,
     coinFlights: [],
     coinGain: 0,

@@ -146,16 +146,22 @@ export function createStory(dialog, gameCanvas, drawCloud, reducedMotion) {
 
   function advance() {
     if (!active || performance.now() < advanceAt) return;
-    clearTimeout(readyTimer);
     if (++active.index < active.sequence.lines.length) {
+      clearTimeout(readyTimer);
       showLine();
       return;
     }
     const onComplete = active.onComplete;
+    cancel();
+    onComplete();
+  }
+
+  function cancel() {
+    if (!active) return;
     active = null;
+    clearTimeout(readyTimer);
     cancelAnimationFrame(sceneryFrame);
     dialog.close();
-    onComplete();
   }
 
   next.addEventListener('click', advance);
@@ -168,7 +174,7 @@ export function createStory(dialog, gameCanvas, drawCloud, reducedMotion) {
   dialog.addEventListener('cancel', event => event.preventDefault());
   window.addEventListener('resize', resizeScenery);
 
-  return function play(sequence, onComplete) {
+  function play(sequence, onComplete) {
     if (!sequence || active) return false;
     active = { sequence, onComplete, index: 0, startedAt: performance.now() };
     dialog.dataset.scene = sequence.scene;
@@ -178,5 +184,7 @@ export function createStory(dialog, gameCanvas, drawCloud, reducedMotion) {
     resizeScenery();
     showLine();
     return true;
-  };
+  }
+
+  return { play, cancel };
 }

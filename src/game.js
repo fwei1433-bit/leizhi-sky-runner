@@ -3,7 +3,7 @@ import { narrowInsectArena } from './insect-boss.js';
 import { makeCrashPlume, advanceCrashPlume } from './crash-plume.js';
 import {
   LANE_COUNT, LANE_WIDTH, LANE_CENTERS, ROW_GAP, BIRD_ATTACK_DISTANCE, JUMP_VELOCITY, GRAVITY, LOW_CLEAR_HEIGHT, HIGH_CLEAR_HEIGHT, RECOVERY_TIME,
-  INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, LEVEL_COUNT,
+  INVULN_TIME, MAX_HP, MAGNET_TIME, SHIELD_TIME, BOOST_TIME, LEVEL_SECONDS, FAST_CLEAR_SECONDS, LEVEL_COUNT,
   ROTOR_START_TIME, TAKEOFF_TIME, CRASH_DIVE_TIME, DIFFICULTIES, STATE
 } from './config.js';
 import { clamp, lerp, damp, rand, easeInOutCubic, TAU } from './math.js';
@@ -39,7 +39,7 @@ const dom = getGameDom();
 const levelMap = createLevelMap(dom);
 const audio = createAudio(dom);
 const { sound, updateMuteButton } = audio;
-const showGuide = createEncounterGuides(game, dom);
+const { show: showGuide, cancel: cancelGuide } = createEncounterGuides(game, dom);
 const camera = createCamera(game, canvas, ctx);
 const { getPlayerScreen, laneCenter, project } = camera;
 const {
@@ -53,7 +53,7 @@ const { buildBackground, drawDecorativeCloud, render: renderScene } = createScen
 const renderHome = createHomeScene(game, ctx, drawDecorativeCloud);
 const wardrobe = createWardrobe(game, dom, paintShowcase);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const openStory = createStory(dom.storyDialog, canvas, drawDecorativeCloud, reducedMotion);
+const { play: openStory, cancel: cancelStory } = createStory(dom.storyDialog, canvas, drawDecorativeCloud, reducedMotion);
 const showcaseOrbit = createShowcaseOrbit();
 const cancelShowcaseDrag = bindShowcaseDrag(dom.aircraftGrip, showcaseOrbit, () => !reducedMotion.matches);
 let menuTime = 0;
@@ -100,6 +100,7 @@ function resetWorld(skipCourse = false) {
   game.speed = game.diff.baseSpeed;
   game.boss = null;
   game.bossPractice = false;
+  game.fastClear = null;
   game.track = skipCourse ? null : createTrack(game.diff, Math.random, game.level);
   game.rows = game.track ? game.track.advance(game.distance) : [];
   game.weather = createWeather(game.diff, Math.random, game.level ? LEVEL_SECONDS - 1.5 : Infinity);
@@ -355,8 +356,37 @@ function returnToMenu() {
   setMode(game.mode);
 }
 
-function startDeveloperBoss() {
-  beginRun({ practice: true });
+function startDeveloperMode() {
+  if (game.state === STATE.READY && Object.hasOwn(BOSSES, game.selectedLevel)) {
+    beginRun({ practice: true });
+    return;
+  }
+  game.fastClearEnabled = true;
+  if (game.state === STATE.READY) beginRun();
+  else startFastClear();
+}
+
+function startFastClear() {
+  const newFlight = game.state !== STATE.PLAYING;
+  const finish = levelDistance(game.level, LEVEL_SECONDS);
+  game.fastClear = { start: game.distance, finish, remaining: FAST_CLEAR_SECONDS };
+  cancelStory();
+  cancelGuide();
+  game.intro = null;
+  game.state = STATE.PLAYING;
+  game.speed = (finish - game.distance) / FAST_CLEAR_SECONDS;
+  game.rotorSpeed = 49;
+  game.weather.charge = null;
+  game.weather.flash = null;
+  game.lightningHit = 0;
+  game.bolts = [];
+  game.birdWarnings = [];
+  dom.restartFromPause.textContent = '重新起飞';
+  document.body.classList.add('is-playing');
+  if (newFlight) sound.playMusic(true);
+  game.lastT = performance.now();
+  updateLightningHud();
+  updateHud();
 }
 
 function restartResult() {
@@ -387,6 +417,10 @@ function beginRun({ retry = false, practice = false } = {}) {
   if (bossLevel) {
     game.bossPractice = practice || retryPractice;
     enterBoss(retry || game.bossPractice);
+    return;
+  }
+  if (game.level && game.fastClearEnabled) {
+    startFastClear();
     return;
   }
   game.state = STATE.TAKEOFF;
@@ -1025,7 +1059,21 @@ function updateBossFight(dt) {
   }
 }
 
-function update(dt) {
+function updateFastClear(dt, elapsed) {
+  const sprint = game.fastClear;
+  const step = Math.min(sprint.remaining, elapsed);
+  sprint.remaining -= step;
+  game.runSeconds += step;
+  game.prevDistance = game.distance;
+  game.distance = lerp(sprint.start, sprint.finish, 1 - sprint.remaining / FAST_CLEAR_SECONDS);
+  updatePlayer(dt);
+  game.rows = game.track.advance(game.distance);
+  updateParticles(dt);
+  if (sprint.remaining === 0) finishGameOver(true);
+  else updateHud();
+}
+
+function update(dt, elapsed = dt) {
   if (dom.storyDialog.open || dom.encounterGuide.open) return;
   game.worldTime += dt;
   sound.rotorSpeed(game.rotorSpeed);
@@ -1062,6 +1110,10 @@ function update(dt) {
   if (game.state !== STATE.PLAYING) return;
   if (game.boss) {
     updateBossFight(dt);
+    return;
+  }
+  if (game.fastClear) {
+    updateFastClear(dt, elapsed);
     return;
   }
 
@@ -1160,7 +1212,8 @@ function saveBest(value) {
 
 function frame(now) {
   const interval = now - game.lastT;
-  const dt = clamp(interval / 1000, 0, 0.05);
+  const elapsed = Math.max(0, interval / 1000);
+  const dt = Math.min(elapsed, 0.05);
   game.lastT = now;
   if (game.state === STATE.READY) {
     const showingAircraft = ['home', 'settings', 'wardrobe'].includes(game.menuView);
@@ -1174,7 +1227,7 @@ function frame(now) {
   } else {
     const active = !dom.storyDialog.open && !dom.encounterGuide.open && game.state !== STATE.PAUSED &&
       (game.state !== STATE.OVER || game.particles.length > 0);
-    if (active) update(dt);
+    if (active) update(dt, elapsed);
     if (game.state === STATE.PLAYING && game.graphicsMode === 'standard') {
       slowFlightFrames = interval > 27 ? slowFlightFrames + 1 : Math.max(0, slowFlightFrames - 1);
       if (slowFlightFrames >= 16) game.graphicsMode = 'smooth';
@@ -1208,7 +1261,7 @@ function init() {
   resize();
   window.addEventListener('resize', resize);
   bindInput(game, canvas, dom, audio, {
-    beginRun, restartResult, advanceToNextLevel, startDeveloperBoss, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
+    beginRun, restartResult, advanceToNextLevel, startDeveloperMode, resumeGame, pauseGame, consumeStunInput, changeLane, tryJump, tryDefense, tryBossAction,
     setDifficulty, setMode, selectLevel, returnToMenu, exitGame
   });
   game.state = STATE.READY;
