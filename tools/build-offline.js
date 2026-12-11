@@ -58,7 +58,7 @@ let html = page
   .replace(entry, () => '<script>\n' + script.replace(/<\/script/gi, '<\\/script') + '\n</script>');
 for (const [prefix, names, extension, mime] of [
   ['sky', ['day', 'sunset', 'night'], 'jpg', 'image/jpeg'],
-  ['music', ['laser','missile','ram','carrier'], 'wav', 'audio/wav']
+  ['music', ['laser','missile','ram','carrier'], 'm4a', 'audio/mp4']
 ]) {
   for (const name of names) {
     const path = './assets/' + prefix + '-' + name + '.' + extension;

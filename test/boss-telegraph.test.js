@@ -23,7 +23,7 @@ test('the laser alternates warning masks and only recommends an unblocked lane',
 });
 
 test('a tracking missile withholds directions until lock and parry uses the real input window', () => {
-  const boss = createBoss(10);
+  const boss = Object.assign(createBoss(10), { kind: 'missile' });
   const player = { x: 0, y: 0 };
   Object.assign(boss, { phase: 'inbound', age: 0.65, duration: 1.4, time: 5 });
   assert.equal(bossTelegraph(boss).ready, false);
@@ -48,14 +48,14 @@ test('whole-track floor and ceiling attacks show different responses and floor a
   assert.deepEqual(telegraphResponse(bossTelegraph(boss), player), { kind: 'jump', ready: true });
   boss.age = 0.94;
   assert.deepEqual(telegraphResponse(bossTelegraph(boss), player), { kind: 'jump', ready: false });
-  const carrier = createBoss(20);
+  const carrier = Object.assign(createBoss(20), { kind: 'carrier' });
   carrier.special = { key: 'flak', beat: 0, height: 'high', lanes: [0, 1, 2, 3, 4] };
   assert.deepEqual(telegraphResponse(bossTelegraph(carrier), player), { kind: 'stayLow' });
 });
 
 test('deck cannon cues remain aligned with the instant damage starts', () => {
   const player = { x: 0, y: 0 };
-  const carrier = createBoss(20);
+  const carrier = Object.assign(createBoss(20), { kind: 'carrier', z: 42 });
   Object.assign(carrier, { phase: 'patrol', time: 7, carrierStrike: { lanes: [1, 2], warnedAt: 7, impactAt: 8.22, firing: false } });
   assert.ok(Math.abs(bossTelegraph(carrier).remaining - 1.22) < 1e-9);
   advanceBoss(carrier, 1.19, player, 25);
@@ -97,4 +97,13 @@ test('laser fire samples the lanes once and keeps the original three possible bo
   player.x = LANE_CENTERS[0];
   assert.equal(advanceBoss(boss, 0.04, player, 25), null);
   assert.equal(boss.hitPlayer, false, 'entering a lane after the instantaneous pulse does not cause a hit');
+});
+
+test('random laser salvos preferentially contain the player lane', () => {
+  let seed = 2489;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const masks = Array.from({ length: 400 }, () => chooseLaserLanes([0, 4], 23, random, 2));
+  assert.ok(masks.filter(mask => mask.includes(2)).length > 280);
+  assert.ok(masks.some(mask => !mask.includes(2)));
+  assert.ok(masks.every(mask => mask.length < 5));
 });

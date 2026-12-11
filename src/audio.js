@@ -17,9 +17,9 @@ export function createAudio(dom) {
   const loadAudio = url => fetch(url)
     .then(response => response.ok ? response.arrayBuffer() : null)
     .catch(() => null);
-  const crashData = loadAudio(document.getElementById('crashEffect').src);
+  const crashUrl = document.getElementById('crashEffect').src;
   const elbowClips = document.getElementById('elbowClips').content.querySelectorAll('audio');
-  const elbowData = Array.from(elbowClips, clip => loadAudio(clip.getAttribute('src')));
+  const firstElbow = loadAudio(elbowClips[0].getAttribute('src'));
   const elbowBuffers = [];
   let activeElbow = null;
   let musicVolume = MUSIC_LEVEL;
@@ -29,6 +29,19 @@ export function createAudio(dom) {
   let crashBuffer = null;
   let crashSource = null;
   let rotorBuffer, rotorSource, lastRotorRate = -1;
+
+  function loadElbowBuffers(ac) {
+    let next = 0;
+    async function worker() {
+      while (next < elbowClips.length) {
+        const index = next++;
+        const data = await (index === 0 ? firstElbow : loadAudio(elbowClips[index].getAttribute('src')));
+        if (!data) continue;
+        try { elbowBuffers.push(await ac.decodeAudioData(data)); } catch (_) {}
+      }
+    }
+    for (let i = 0; i < 4; i++) worker();
+  }
 
   function startRotor() {
     if (!sound.ready || rotorSource) return;
@@ -90,16 +103,11 @@ export function createAudio(dom) {
         this.effectsGain.connect(this.master);
         this.ready = true;
         this.makeNoise();
-        crashData
+        loadAudio(crashUrl)
           .then(data => data && this.ac.decodeAudioData(data))
           .then(buffer => { crashBuffer = buffer; })
           .catch(() => {});
-        for (const pending of elbowData) {
-          pending
-            .then(data => data && this.ac.decodeAudioData(data))
-            .then(buffer => { if (buffer) elbowBuffers.push(buffer); })
-            .catch(() => {});
-        }
+        loadElbowBuffers(this.ac);
         try {
           const gain = this.ac.createGain();
           gain.gain.value = MUSIC_LEVEL * dom.musicLevel.valueAsNumber / 10;

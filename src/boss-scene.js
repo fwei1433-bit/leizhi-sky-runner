@@ -1,3 +1,5 @@
+import { drawTelevision, drawTelevisionObjects, drawTelevisionStun } from './television-art.js';
+import { createInsectArt } from './insect-boss-art.js';
 import { drawBirdKing, drawKingWind } from './bird-king-art.js';
 import { createBossCues } from './boss-cues.js';
 import { bossTelegraph, cueProgress } from './boss-telegraph.js';
@@ -185,8 +187,9 @@ function makeAircraft(kind) {
 const aircraft = Object.fromEntries(['laser', 'missile', 'carrier', 'scout']
   .map(kind => [kind, makeAircraft(kind)]));
 
-export function meleeWingPoint(kind, x, z, direction) {
+export function meleeWingPoint(kind, x, z, direction, playerX = x - direction * 2.5) {
   if (kind === 'birdKing') return [x - direction * 2, 0.84, z - 0.14];
+  if (kind === 'television') return [x - direction * Math.min(1.9, Math.abs(x - playerX) * 0.68), 1.02, z - 0.5];
   return [x - direction * 1.93, 0.94, z - 0.87];
 }
 
@@ -194,6 +197,7 @@ export function createBossScene(game, ctx, camera) {
   const { project, getPlayerScreen } = camera;
   const renderer = createShowcaseRenderer();
   const cues = createBossCues(game, ctx, camera);
+  const insectArt = createInsectArt(ctx, project);
 
   function aircraftPose(x, y, z, bank, width, yaw) {
     const sine = Math.sin(bank), cosine = Math.cos(bank);
@@ -422,7 +426,7 @@ export function createBossScene(game, ctx, camera) {
 
   function drawMeleeCue(boss, point) {
     const direction = Math.sign(boss.x - game.player.x);
-    const edge = project(...meleeWingPoint(boss.kind, boss.x, boss.z, direction));
+    const edge = project(...meleeWingPoint(boss.kind, boss.x, boss.z, direction, game.player.x));
     const x = clamp(edge.x, 24, game.W - 24);
     const y = Math.max(104, point.y - clamp(point.s * 0.84, 32, 61));
     ctx.strokeStyle = '#fcdf97';
@@ -532,6 +536,10 @@ export function createBossScene(game, ctx, camera) {
 
   function draw() {
     const boss = game.boss;
+    if (boss.kind === 'insect') {
+      insectArt.draw(boss, game.crash?.t ?? 0);
+      return;
+    }
     ctx.save();
     const cue = bossTelegraph(boss);
     cues.world(cue);
@@ -562,7 +570,8 @@ export function createBossScene(game, ctx, camera) {
     drawHazard(boss, pose);
     if (escaping) drawBreakaway(boss, y);
     ctx.globalAlpha = won ? clamp(1 - boss.age * 1.1, 0, 1) : 1;
-    if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
+    if (boss.kind === 'television') drawTelevision(ctx, boss, point, yaw);
+    else if (boss.kind === 'birdKing') drawBirdKing(ctx, boss, project(boss.x, y + (!weak && !escaping && !won ? 0.4 : 0), boss.z), bank, ctx.globalAlpha);
     else drawAircraft(boss.kind, boss.x, y, boss.z, bank, width, yaw, pose);
     if (weak) {
       const charge = boss.age / boss.duration;
@@ -585,8 +594,8 @@ export function createBossScene(game, ctx, camera) {
     }
     const hit = 1 - (boss.time - boss.hitAt) / 0.42;
     if (hit > 0) {
-      const { x, z, side: strikeSide } = boss.hitPosition;
-      const origin = strikeSide ? meleeWingPoint(boss.kind, x, z, strikeSide) : [x, 1.05, z];
+      const { x, z, side: strikeSide, playerX } = boss.hitPosition;
+      const origin = strikeSide ? meleeWingPoint(boss.kind, x, z, strikeSide, playerX) : [x, 1.05, z];
       const impact = project(origin[0], origin[1], origin[2] - (1 - hit) * 2.1);
       ctx.globalAlpha = hit;
       for (let i = 0; i < 8; i++) {
@@ -602,6 +611,7 @@ export function createBossScene(game, ctx, camera) {
     }
     ctx.globalAlpha = 1;
     if (!won) for (const scout of boss.scouts.slice().reverse()) drawScout(scout, boss.time);
+    if (boss.kind === 'television') drawTelevisionObjects(ctx, boss, project);
     drawMissile(boss);
     drawSalvage(boss);
     const parryAge = (boss.time - boss.parryAt) / 0.46;
@@ -675,5 +685,12 @@ export function createBossScene(game, ctx, camera) {
     }
   }
 
-  return { draw, drawCueOverlay: () => cues.screen(game.boss) };
+  return { draw, drawCueOverlay() {
+    if (game.boss.kind === 'insect') {
+      insectArt.playerEffect(game.boss, game.player);
+      return;
+    }
+    if (game.boss.kind === 'television') drawTelevisionStun(ctx, game.boss, getPlayerScreen(), game.W);
+    cues.screen(game.boss);
+  } };
 }

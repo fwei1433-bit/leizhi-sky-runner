@@ -16,7 +16,7 @@ export function createWardrobe(game, dom, repaint) {
       button.setAttribute('aria-pressed', String(button.dataset.livery === game.liveryKey));
     }
     const title = HELICOPTER_LIVERIES[game.liveryKey].title;
-    dom.wardrobeCurrent.textContent = '当前涂装 · ' + title;
+    dom.wardrobeCurrent.textContent = '当前涂装 / ' + title;
   }
 
   function open() {

@@ -24,16 +24,25 @@ export function createCamera(game, canvas, ctx) {
     return horizon;
   }
 
+  function syncResolution() {
+    const smooth = game.graphicsMode === 'smooth';
+    const pixelBudget = smooth ? 810000 : 2120000;
+    game.DPR = Math.min(window.devicePixelRatio || 1, smooth ? 1 : 1.5,
+      Math.sqrt(pixelBudget / (game.W * game.H)));
+    const width = Math.max(1, Math.floor(game.W * game.DPR));
+    const height = Math.max(1, Math.floor(game.H * game.DPR));
+    if (canvas.width === width && canvas.height === height) return;
+    canvas.width = width;
+    canvas.height = height;
+    ctx.imageSmoothingEnabled = true;
+  }
+
   function resize() {
-    game.W = window.innerWidth;
-    game.H = window.innerHeight;
-    game.DPR = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.floor(game.W * game.DPR));
-    canvas.height = Math.max(1, Math.floor(game.H * game.DPR));
+    game.W = Math.max(1, window.innerWidth);
+    game.H = Math.max(1, window.innerHeight);
     canvas.style.width = game.W + 'px';
     canvas.style.height = game.H + 'px';
-    ctx.setTransform(game.DPR, 0, 0, game.DPR, 0, 0);
-    ctx.imageSmoothingEnabled = true;
+    syncResolution();
 
     game.focal = Math.min(game.H * 0.82, game.W * 0.9);
     game.horizonBase = game.H * 0.5 - game.focal * Math.tan(PITCH);
@@ -126,5 +135,6 @@ export function createCamera(game, canvas, ctx) {
     return { height, distance: cameraDistance, cos: cosPitch, sin: sinPitch, horizon };
   }
 
-  return { resize, project, landView, groundHeight, crashLanding, crashView, fogAlpha, getPlayerScreen, laneCenter, obstacleBand, setClimb, launchOffset };
+  return { resize, syncResolution, project, landView, groundHeight, crashLanding, crashView, fogAlpha,
+    getPlayerScreen, laneCenter, obstacleBand, setClimb, launchOffset };
 }
